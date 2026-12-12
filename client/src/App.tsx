@@ -2,43 +2,56 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
+import { Suspense, lazy } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import { ScanProvider } from "./components/ScanProvider";
+import { AppStateProvider } from "./state/AppState";
 import Home from "./pages/Home";
 
-// NOTE: About pages
-// - When the app has many pages, lazy-load them instead of importing each one above:
-//   `const Foo = lazy(() => import("./pages/Foo"))`, and wrap `<Switch>` in `<Suspense>`
-// - A page imported above is fetched on every load, and Preview requests each source file
-//   separately, so the number of requests grows with the number of pages
+const Speak = lazy(() => import("./pages/Speak"));
+const Show = lazy(() => import("./pages/Show"));
+const Respond = lazy(() => import("./pages/Respond"));
+const Learn = lazy(() => import("./pages/Learn"));
+const Settings = lazy(() => import("./pages/Settings"));
 
-function Router() {
-  // make sure to consider if you need authentication for certain routes
+function Loading() {
   return (
-    <Switch>
-      <Route path={"/"} component={Home} />
-      <Route path={"/404"} component={NotFound} />
-      {/* Final fallback route */}
-      <Route component={NotFound} />
-    </Switch>
+    <div className="flex min-h-dvh items-center justify-center" role="status" aria-live="polite">
+      <span className="h-3 w-3 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+      <span className="sr-only">Loading</span>
+    </div>
   );
 }
 
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
+function Router() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Switch>
+        <Route path={"/"} component={Home} />
+        <Route path={"/speak"} component={Speak} />
+        <Route path={"/show"} component={Show} />
+        <Route path={"/respond"} component={Respond} />
+        <Route path={"/learn"} component={Learn} />
+        <Route path={"/settings"} component={Settings} />
+        <Route path={"/404"} component={NotFound} />
+        <Route component={NotFound} />
+      </Switch>
+    </Suspense>
+  );
+}
 
 function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
+      <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          <Toaster />
-          <Router />
+          <AppStateProvider>
+            <ScanProvider>
+              <Toaster />
+              <Router />
+            </ScanProvider>
+          </AppStateProvider>
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

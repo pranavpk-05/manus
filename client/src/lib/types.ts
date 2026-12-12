@@ -1,0 +1,157 @@
+export type Lang = "en" | "ml" | "hi";
+
+export const LANGS: Lang[] = ["en", "ml", "hi"];
+
+export const LANG_NAMES: Record<Lang, string> = {
+  en: "English",
+  ml: "മലയാളം",
+  hi: "हिन्दी",
+};
+
+export const SPEECH_LANG: Record<Lang, string> = { en: "en-IN", ml: "ml-IN", hi: "hi-IN" };
+
+export type ConceptRole = "pronoun" | "modal" | "verb" | "noun" | "attr" | "question" | "particle" | "phrase" | "feeling";
+
+export type ConceptCategory =
+  | "core"
+  | "people"
+  | "food"
+  | "body"
+  | "places"
+  | "things"
+  | "activities"
+  | "feelings"
+  | "learning"
+  | "custom";
+
+export type Labels = Record<Lang, string>;
+
+export interface Concept {
+  id: string;
+  role: ConceptRole;
+  category: ConceptCategory;
+  icon: string;
+  labels: Labels;
+  /** Complete utterance for particles, rendered as-is. */
+  fixed?: Partial<Record<Lang, string>>;
+  /** Alternate grammatical forms used inside templates. */
+  forms?: {
+    attr?: Partial<Record<Lang, string>>;
+    loc?: Partial<Record<Lang, string>>;
+    feel?: Partial<Record<Lang, string>>;
+  };
+  /** Mass / uncountable nouns take "some" in English. */
+  mass?: boolean;
+  clarifications?: string[];
+  actions?: string[];
+  photo?: string;
+  source: "core" | "custom" | "learned";
+  approved: boolean;
+  createdAt?: number;
+}
+
+export interface MessageOption {
+  text_en: string;
+  text_ml: string;
+  text_hi: string;
+  icon: string;
+}
+
+export interface RecognizedObject {
+  label_en: string;
+  label_ml: string;
+  label_hi: string;
+  icon: string;
+  category: "object" | "food" | "person" | "place" | "activity" | "body" | "clothing" | "learning";
+}
+
+export interface RecognizeResult {
+  description: string;
+  objects: RecognizedObject[];
+  options: MessageOption[];
+}
+
+export interface RespondResult {
+  question_type: "choice" | "yes_no" | "open" | "instruction" | "statement";
+  simplified_en: string;
+  simplified_ml: string;
+  simplified_hi: string;
+  options: MessageOption[];
+}
+
+export interface LessonSection {
+  title: string;
+  body: string;
+  icon: string;
+}
+
+export interface LessonActivity {
+  question: string;
+  options: { label: string; correct: boolean; icon: string }[];
+  explanation: string;
+}
+
+export interface LessonVocabulary {
+  en: string;
+  ml: string;
+  hi: string;
+  icon: string;
+}
+
+export interface Lesson {
+  title: string;
+  objective: string;
+  sections: LessonSection[];
+  example: string;
+  activities: LessonActivity[];
+  vocabulary: LessonVocabulary[];
+}
+
+export interface SavedLesson extends Lesson {
+  id: string;
+  lang: Lang;
+  source: "object" | "document" | "topic";
+  sourceLabel?: string;
+  createdAt: number;
+  reviewed?: boolean;
+}
+
+export interface Settings {
+  interfaceLang: Lang;
+  outputLang: Lang;
+  textScale: "normal" | "large" | "xlarge";
+  tileSize: "standard" | "large" | "xlarge";
+  tilesPerRow: 2 | 3 | 4;
+  speechRate: number;
+  serverVoice: boolean;
+  audioGuidance: boolean;
+  highContrast: boolean;
+  reduceMotion: boolean;
+  showLabels: boolean;
+  scanEnabled: boolean;
+  scanSpeedMs: number;
+  scanAutoSpeak: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  interfaceLang: "en",
+  outputLang: "en",
+  textScale: "normal",
+  tileSize: "large",
+  tilesPerRow: 3,
+  speechRate: 1,
+  serverVoice: true,
+  audioGuidance: true,
+  highContrast: false,
+  reduceMotion: false,
+  showLabels: true,
+  scanEnabled: false,
+  scanSpeedMs: 1600,
+  scanAutoSpeak: false,
+};
+
+export interface UsageEvent {
+  id: string;
+  conceptId: string;
+  at: number;
+}

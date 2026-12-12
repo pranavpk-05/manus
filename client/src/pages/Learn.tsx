@@ -1,0 +1,628 @@
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Camera,
+  Check,
+  ChevronRight,
+  FileText,
+  GraduationCap,
+  ImagePlus,
+  Sparkles,
+  Trash2,
+  Volume2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import { AppShell } from "../components/AppShell";
+import { CameraCapture } from "../components/CameraCapture";
+import { ConceptIcon } from "../components/ConceptIcon";
+import { fileToDataUrl } from "../lib/image";
+import { LESSON_TOPICS, guessIcon } from "../lib/concepts";
+import { extractPdfText } from "../lib/pdf";
+import { trpc } from "../lib/trpc";
+import type { Concept, Lesson, LessonActivity, RecognizeResult, RecognizedObject, SavedLesson } from "../lib/types";
+import { useApp } from "../state/AppState";
+
+type Mode = "home" | "camera" | "analyzing" | "objects" | "generating" | "doc" | "pageCamera" | "text" | "player";
+
+function makeSavedLesson(lesson: Lesson, lang: SavedLesson["lang"], source: SavedLesson["source"], sourceLabel?: string): SavedLesson {
+  return {
+    ...lesson,
+    id: `lesson-${Date.now().toString(36)}`,
+    lang,
+    source,
+    sourceLabel,
+    createdAt: Date.now(),
+  };
+}
+
+export default function Learn() {
+  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText } = useApp();
+  const [, navigate] = useLocation();
+  const [mode, setMode] = useState<Mode>("home");
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [recognized, setRecognized] = useState<RecognizeResult | null>(null);
+  const [sourceLabel, setSourceLabel] = useState<string | undefined>(undefined);
+  const [source, setSource] = useState<SavedLesson["source"]>("object");
+  const [active, setActive] = useState<SavedLesson | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const pdfRef = useRef<HTMLInputElement | null>(null);
+
+  const recognize = trpc.ai.recognize.useMutation();
+  const lessonObject = trpc.ai.lessonFromObject.useMutation();
+  const lessonText = trpc.ai.lessonFromText.useMutation();
+  const lessonPage = trpc.ai.lessonFromImagePage.useMutation();
+  const lessonTopic = trpc.ai.lessonFromTopic.useMutation();
+
+  const busy = lessonObject.isPending || lessonText.isPending || lessonPage.isPending || lessonTopic.isPending;
+
+  useEffect(() => {
+    const pending = window.sessionStorage.getItem("express:learn-object");
+    if (!pending) return;
+    window.sessionStorage.removeItem("express:learn-object");
+    setSource("object");
+    setSourceLabel(pending);
+    setMode("generating");
+    lessonObject.mutate(
+      { objectEn: pending, lang: outLang },
+      {
+        onSuccess: lesson => {
+          if (!lesson) {
+            setError(t("aiUnavailable"));
+            setMode("home");
+            return;
+          }
+          const saved = makeSavedLesson(lesson, outLang, "object", pending);
+          void addLesson(saved);
+          setActive(saved);
+          setMode("player");
+        },
+        onError: err => {
+          setError(err.message || t("aiUnavailable"));
+          setMode("home");
+        },
+      }
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openLesson = (lesson: SavedLesson) => {
+    setActive(lesson);
+    setMode("player");
+  };
+
+  const finishGeneration = (lesson: Lesson | null | undefined, kind: SavedLesson["source"], label?: string) => {
+    if (!lesson) {
+      setError(t("aiUnavailable"));
+      setMode("home");
+      return;
+    }
+    if (lesson.title === "Not readable") {
+      setError(t("emptyLesson"));
+      setMode("home");
+      return;
+    }
+    const saved = makeSavedLesson(lesson, outLang, kind, label);
+    void addLesson(saved);
+    setActive(saved);
+    setMode("player");
+  };
+
+  const analyzePhoto = (dataUrl: string) => {
+    setPhoto(dataUrl);
+    setMode("analyzing");
+    setError(null);
+    recognize.mutate(
+      { image: dataUrl, lang: outLang },
+      {
+        onSuccess: data => {
+          if (!data) {
+            setError(t("aiUnavailable"));
+            setMode("home");
+            return;
+          }
+          setRecognized(data);
+          setMode("objects");
+        },
+        onError: err => {
+          setError(err.message || t("aiUnavailable"));
+          setMode("home");
+        },
+      }
+    );
+  };
+
+  const generateFromObject = (object: RecognizedObject) => {
+    setSource("object");
+    setSourceLabel(object.label_en);
+    setMode("generating");
+    lessonObject.mutate(
+      { objectEn: object.label_en, lang: outLang },
+      { onSuccess: lesson => finishGeneration(lesson, "object", object.label_en), onError: err => {
+        setError(err.message);
+        setMode("home");
+      } }
+    );
+  };
+
+  const generateFromPage = (dataUrl: string) => {
+    setPhoto(dataUrl);
+    setMode("generating");
+    lessonPage.mutate(
+      { image: dataUrl, lang: outLang },
+      { onSuccess: lesson => finishGeneration(lesson, "document", t("uploadPage")), onError: err => {
+        setError(err.message);
+        setMode("home");
+      } }
+    );
+  };
+
+  const generateFromText = () => {
+    if (text.trim().length < 40) {
+      setError(t("emptyLesson"));
+      return;
+    }
+    setMode("generating");
+    lessonText.mutate(
+      { text: text.trim(), lang: outLang, title: sourceLabel },
+      { onSuccess: lesson => finishGeneration(lesson, "document", sourceLabel), onError: err => {
+        setError(err.message);
+        setMode("home");
+      } }
+    );
+  };
+
+  const generateFromTopic = (topic: (typeof LESSON_TOPICS)[number]) => {
+    setSourceLabel(topic.labels[lang]);
+    setMode("generating");
+    lessonTopic.mutate(
+      { topic: topic.prompt, lang: outLang },
+      { onSuccess: lesson => finishGeneration(lesson, "topic", topic.labels[lang]), onError: err => {
+        setError(err.message);
+        setMode("home");
+      } }
+    );
+  };
+
+  const onPdf = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    try {
+      const extracted = await extractPdfText(file);
+      if (extracted.trim().length < 40) {
+        setError(t("emptyLesson"));
+        return;
+      }
+      setText(extracted);
+      setSourceLabel(file.name.replace(/\.pdf$/i, ""));
+      setMode("text");
+    } catch {
+      setError(t("emptyLesson"));
+    }
+  };
+
+  if (mode === "player" && active) {
+    return (
+      <LessonPlayer
+        lesson={active}
+        onExit={() => {
+          setActive(null);
+          setMode("home");
+        }}
+        onAnother={() => {
+          setActive(null);
+          setMode("home");
+        }}
+      />
+    );
+  }
+
+  return (
+    <AppShell title={t("learn")} wide>
+      {error ? (
+        <div className="panel mb-3 flex items-start justify-between gap-3 border-destructive/40 p-3" role="alert">
+          <p className="text-sm font-medium">{error}</p>
+          <button type="button" data-scan className="btn btn-ghost" onClick={() => setError(null)} aria-label={t("close")}>
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
+      {mode === "home" ? (
+        <div className="grid gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              data-scan
+              onClick={() => setMode("camera")}
+              className="module-card min-h-[170px]"
+              style={{ color: "var(--module-learn)" }}
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_oklab,var(--module-learn)_14%,white)]">
+                <Camera className="h-8 w-8" strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block text-xl font-extrabold text-foreground">{t("lessonFrom")}</span>
+                <span className="block text-sm text-muted-foreground">{t("lessonFromPhotoDesc")}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              data-scan
+              onClick={() => setMode("doc")}
+              className="module-card min-h-[170px]"
+              style={{ color: "var(--module-learn)" }}
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[color-mix(in_oklab,var(--module-learn)_14%,white)]">
+                <FileText className="h-8 w-8" strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <span>
+                <span className="block text-xl font-extrabold text-foreground">{t("lessonFromDoc")}</span>
+                <span className="block text-sm text-muted-foreground">{t("lessonFromDocDesc")}</span>
+              </span>
+            </button>
+          </div>
+
+          <section aria-label={t("lessonTopics")}>
+            <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("lessonTopics")}</h2>
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))" }}>
+              {LESSON_TOPICS.map(topic => (
+                <button key={topic.id} type="button" data-scan className="tile" onClick={() => generateFromTopic(topic)}>
+                  <ConceptIcon icon={topic.icon} className="h-9 w-9" />
+                  <span className="tile-label">{topic.labels[lang]}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section aria-label={t("savedLessons")}>
+            <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("savedLessons")}</h2>
+            {lessons.length ? (
+              <div className="grid gap-2">
+                {lessons.map(lesson => (
+                  <div key={lesson.id} className="panel flex items-center gap-2 p-2">
+                    <button type="button" data-scan className="flex flex-1 items-center gap-3 rounded-lg p-2 text-left hover:bg-accent" onClick={() => openLesson(lesson)}>
+                      <BookOpen className="h-6 w-6 shrink-0 text-[var(--module-learn)]" aria-hidden="true" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-base font-semibold">{lesson.title}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {lesson.source === "object" ? t("objectLesson") : lesson.source === "document" ? t("source") : t("aiLesson")}
+                          {lesson.sourceLabel ? ` · ${lesson.sourceLabel}` : ""}
+                        </span>
+                      </span>
+                      <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-scan
+                      className="btn btn-ghost"
+                      aria-label={`${t("deleteWord")}: ${lesson.title}`}
+                      onClick={() => void removeLesson(lesson.id)}
+                    >
+                      <Trash2 className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="panel p-4 text-center text-sm text-muted-foreground">{t("noSavedLessons")}</p>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {mode === "camera" ? <CameraCapture onCapture={analyzePhoto} onCancel={() => setMode("home")} /> : null}
+
+      {mode === "analyzing" && photo ? (
+        <section className="panel overflow-hidden">
+          <img src={photo} alt="" className="max-h-[42vh] w-full object-cover" />
+          <p className="flex items-center gap-3 p-4 text-lg font-semibold" role="status">
+            <span className="h-3 w-3 animate-pulse rounded-full bg-primary" aria-hidden="true" />
+            {t("looking")}
+          </p>
+        </section>
+      ) : null}
+
+      {mode === "objects" && recognized && photo ? (
+        <div className="grid gap-3">
+          <section className="panel overflow-hidden">
+            <img src={photo} alt="" className="max-h-[32vh] w-full object-cover" />
+            <div className="p-3">
+              <h2 className="text-lg font-bold">{t("chooseObject")}</h2>
+              <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
+                {recognized.objects.map(object => (
+                  <button key={object.label_en} type="button" data-scan className="tile" onClick={() => generateFromObject(object)}>
+                    <ConceptIcon icon={object.icon} className="tile-icon" />
+                    <span className="tile-label">{object[`label_${lang}` as "label_en"]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+          <button type="button" data-scan className="btn btn-lg" onClick={() => setMode("camera")}>
+            <Camera className="h-5 w-5" aria-hidden="true" />
+            {t("retake")}
+          </button>
+        </div>
+      ) : null}
+
+      {mode === "doc" ? (
+        <div className="grid gap-3">
+          <button type="button" data-scan className="module-card min-h-[140px]" onClick={() => setMode("pageCamera")} style={{ color: "var(--module-learn)" }}>
+            <Camera className="h-9 w-9" aria-hidden="true" />
+            <span className="text-xl font-extrabold text-foreground">{t("uploadPage")}</span>
+          </button>
+          <label className="module-card relative min-h-[140px] cursor-pointer" style={{ color: "var(--module-learn)" }}>
+            <input
+              ref={pdfRef}
+              type="file"
+              accept="application/pdf,text/plain"
+              aria-label={t("uploadPdf")}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              onChange={event => {
+                void onPdf(event.target.files?.[0]);
+                event.target.value = "";
+              }}
+            />
+            <FileText className="h-9 w-9" aria-hidden="true" />
+            <span className="text-xl font-extrabold text-foreground">{t("uploadPdf")}</span>
+          </label>
+          <button type="button" data-scan className="module-card min-h-[140px]" onClick={() => setMode("text")} style={{ color: "var(--module-learn)" }}>
+            <GraduationCap className="h-9 w-9" aria-hidden="true" />
+            <span className="text-xl font-extrabold text-foreground">{t("pasteText")}</span>
+          </button>
+          <button type="button" data-scan className="btn btn-lg" onClick={() => setMode("home")}>
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            {t("back")}
+          </button>
+        </div>
+      ) : null}
+
+      {mode === "pageCamera" ? <CameraCapture onCapture={generateFromPage} onCancel={() => setMode("doc")} /> : null}
+
+      {mode === "text" ? (
+        <section className="panel p-4">
+          <label htmlFor="lesson-text" className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+            {t("pasteHere")}
+          </label>
+          <textarea
+            id="lesson-text"
+            value={text}
+            onChange={event => setText(event.target.value)}
+            rows={9}
+            className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-base"
+          />
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <button type="button" data-scan className="btn btn-primary btn-lg" onClick={generateFromText} disabled={text.trim().length < 40}>
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
+              {t("makeLesson")}
+            </button>
+            <button type="button" data-scan className="btn btn-lg" onClick={() => setMode("doc")}>
+              {t("back")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {mode === "generating" || busy ? (
+        <section className="panel flex flex-col items-center gap-3 p-8 text-center" role="status" aria-live="polite">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--module-learn)_14%,transparent)] text-[var(--module-learn)]">
+            <Sparkles className="h-8 w-8" aria-hidden="true" />
+          </span>
+          <p className="text-lg font-bold">{t("makingLesson")}</p>
+          {sourceLabel ? <p className="text-sm text-muted-foreground">{sourceLabel}</p> : null}
+        </section>
+      ) : null}
+    </AppShell>
+  );
+}
+
+/* ------------------------------- Lesson player ------------------------------- */
+
+function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onExit: () => void; onAnother: () => void }) {
+  const { t, lang, outLang, speakText, addConcept, allConcepts } = useApp();
+  const [, navigate] = useLocation();
+  const [step, setStep] = useState(0); // 0..sections.length-1 then example, then activities
+  const [answerState, setAnswerState] = useState<{ choice: number | null; wrong: number[] }>({ choice: null, wrong: [] });
+  const [savedWords, setSavedWords] = useState(false);
+  const totalSteps = lesson.sections.length + 1 + lesson.activities.length;
+  const isSection = step < lesson.sections.length;
+  const isExample = step === lesson.sections.length;
+  const activityIndex = step - lesson.sections.length - 1;
+  const activity = activityIndex >= 0 ? lesson.activities[activityIndex] : null;
+  const finished = step >= totalSteps;
+  const section = isSection ? lesson.sections[step] : null;
+
+  useEffect(() => {
+    setAnswerState({ choice: null, wrong: [] });
+  }, [step]);
+
+  const speakCurrent = () => {
+    if (section) void speakText(`${section.title}. ${section.body}`);
+    else if (isExample) void speakText(lesson.example);
+    else if (activity) void speakText(activity.question);
+  };
+
+  const saveVocabulary = async () => {
+    for (const word of lesson.vocabulary) {
+      if (allConcepts.some(c => c.labels.en.toLowerCase() === word.en.toLowerCase())) continue;
+      const concept: Concept = {
+        id: `learned-${word.en.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString(36).slice(-3)}`,
+        role: "noun",
+        category: "learning",
+        icon: word.icon || guessIcon(word.en),
+        labels: { en: word.en, ml: word.ml, hi: word.hi },
+        source: "learned",
+        approved: true,
+        createdAt: Date.now(),
+      };
+      await addConcept(concept);
+    }
+    setSavedWords(true);
+    void speakText(t("savedWord"));
+  };
+
+  const chooseAnswer = (index: number) => {
+    if (!activity) return;
+    if (activity.options[index].correct) {
+      setAnswerState({ choice: index, wrong: answerState.wrong });
+      void speakText(t("correct"));
+    } else {
+      const wrong = [...answerState.wrong, index];
+      setAnswerState({ choice: null, wrong });
+      void speakText(t("notQuite"));
+    }
+  };
+
+  const correctIndex = activity?.options.findIndex(option => option.correct) ?? -1;
+
+  return (
+    <AppShell title={lesson.title} wide>
+      <div className="mb-3 flex items-center gap-2">
+        <div className="flex flex-1 gap-1" aria-hidden="true">
+          {Array.from({ length: totalSteps }).map((_, index) => (
+            <span key={index} className={`h-1.5 flex-1 rounded-full ${index <= step ? "bg-[var(--module-learn)]" : "bg-border"}`} />
+          ))}
+        </div>
+        <span className="text-xs font-semibold text-muted-foreground" aria-live="polite">
+          {Math.min(step + 1, totalSteps)} / {totalSteps}
+        </span>
+      </div>
+
+      <div className="mb-3">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+          {lesson.source === "object" ? t("objectLesson") : lesson.source === "document" ? t("source") : t("aiLesson")}
+        </p>
+        <h1 className="text-2xl font-extrabold leading-tight">{lesson.title}</h1>
+        {isSection || step === 0 ? <p className="mt-1 text-sm text-muted-foreground">{lesson.objective}</p> : null}
+      </div>
+
+      {!finished && (isSection || isExample) ? (
+        <section className="panel p-5">
+          <span className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-[color-mix(in_oklab,var(--module-learn)_12%,transparent)] text-[var(--module-learn)]">
+            <ConceptIcon icon={isSection ? section?.icon : "idea"} className="h-8 w-8" />
+          </span>
+          <h2 className="text-xl font-bold">{isSection ? section?.title : t("example")}</h2>
+          <p className="mt-2 text-lg leading-relaxed" lang={outLang}>
+            {isSection ? section?.body : lesson.example}
+          </p>
+          <div className="mt-4">
+            <button type="button" data-scan className="btn btn-lg w-full" onClick={speakCurrent}>
+              <Volume2 className="h-5 w-5" aria-hidden="true" />
+              {t("listenAgain")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {activity ? (
+        <section className="panel p-5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("checkAnswer")}</p>
+          <h2 className="mt-1 text-xl font-bold" lang={outLang}>{activity.question}</h2>
+          <button type="button" data-scan className="btn mt-2" onClick={speakCurrent}>
+            <Volume2 className="h-5 w-5" aria-hidden="true" />
+            {t("listenAgain")}
+          </button>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {activity.options.map((option, index) => {
+              const correct = answerState.choice === index;
+              const wrong = answerState.wrong.includes(index);
+              const reveal = (wrong && answerState.wrong.length >= 2 && index === correctIndex) || correct;
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  data-scan
+                  onClick={() => chooseAnswer(index)}
+                  className={`tile ${correct ? "tile-selected" : ""}`}
+                  style={{ borderStyle: wrong && !reveal ? "dashed" : undefined, borderColor: reveal ? "var(--primary)" : undefined }}
+                  aria-label={`${option.label}${wrong && !reveal ? ` — ${t("notQuite")}` : ""}`}
+                >
+                  <ConceptIcon icon={option.icon} className="tile-icon" />
+                  <span className="tile-label" lang={outLang}>{option.label}</span>
+                  {wrong && !reveal ? <X className="h-5 w-5 text-muted-foreground" aria-hidden="true" /> : null}
+                  {reveal ? <Check className="h-5 w-5 text-primary" aria-hidden="true" /> : null}
+                </button>
+              );
+            })}
+          </div>
+          {answerState.choice !== null ? (
+            <div className="mt-3 rounded-xl bg-accent p-3" role="status" aria-live="polite">
+              <p className="font-semibold text-accent-foreground">{activity.explanation}</p>
+            </div>
+          ) : answerState.wrong.length ? (
+            <div className="mt-3 rounded-xl bg-muted p-3" role="status" aria-live="polite">
+              <p className="text-sm font-medium">{t("notQuite")}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" data-scan className="btn" onClick={() => setStep(Math.max(0, step - 1))}>
+                  <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                  {t("listenAgain")}
+                </button>
+                <button type="button" data-scan className="btn" onClick={speakCurrent}>
+                  <Volume2 className="h-5 w-5" aria-hidden="true" />
+                  {t("repeat")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {finished ? (
+        <section className="panel p-6 text-center">
+          <span className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--module-learn)_14%,transparent)] text-[var(--module-learn)]">
+            <Check className="h-8 w-8" aria-hidden="true" />
+          </span>
+          <h2 className="text-2xl font-extrabold">{t("finishedLesson")}</h2>
+          {lesson.vocabulary.length ? (
+            <>
+              <p className="mt-2 text-sm text-muted-foreground">{t("saveWords")}</p>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">
+                {lesson.vocabulary.map(word => (
+                  <span key={word.en} className="chip">
+                    <ConceptIcon icon={word.icon} className="h-4 w-4" />
+                    {word[lang]}
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : null}
+          <div className="mt-4 grid gap-2">
+            {lesson.vocabulary.length ? (
+              <button type="button" data-scan className="btn btn-primary btn-lg" onClick={saveVocabulary} disabled={savedWords}>
+                {savedWords ? <Check className="h-5 w-5" aria-hidden="true" /> : <Sparkles className="h-5 w-5" aria-hidden="true" />}
+                {savedWords ? t("savedWord") : t("saveWords")}
+              </button>
+            ) : null}
+            <button type="button" data-scan className="btn btn-lg" onClick={() => navigate("/speak")}>
+              {t("useInSpeak")}
+            </button>
+            <button type="button" data-scan className="btn btn-lg" onClick={onAnother}>
+              <ImagePlus className="h-5 w-5" aria-hidden="true" />
+              {t("anotherLesson")}
+            </button>
+            <button type="button" data-scan className="btn btn-ghost" onClick={onExit}>
+              {t("back")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {!finished ? (
+        <div className="mt-3 flex gap-2">
+          <button type="button" data-scan className="btn flex-1" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}>
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            {t("prev")}
+          </button>
+          <button type="button" data-scan className="btn btn-primary flex-1" onClick={() => setStep(Math.min(totalSteps - 1, step + 1))}>
+            {t("next")}
+            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+    </AppShell>
+  );
+}

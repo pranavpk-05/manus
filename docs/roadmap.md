@@ -1,0 +1,44 @@
+# Roadmap
+
+Ordered by what would most improve the product for real users, not by what is easiest to build.
+
+## Next (0–3 months): prove it with people
+
+| # | Work | Why it comes first |
+|---|---|---|
+| 1 | **Formative user study** — five people who use AAC daily, think-aloud on SPEAK and the confirmation overlay | Nothing else is worth polishing until real users have broken it; see `docs/evaluation.md` |
+| 2 | **Assistive-technology audit** — VoiceOver, TalkBack, NVDA, one switch device, one eye-gaze-compatible setup | The accessibility work is designed but unverified |
+| 3 | **Clinician review of Malayalam and Hindi output** — a native-speaking SLT corrects sentence templates and lesson reading level | Templated grammar is the weakest part of the multilingual story |
+| 4 | **Finish testing the untested paths** — real camera capture, real microphone capture, PDF and pasted-text lessons, offline mode with the network actually cut | These are implemented but were not exercised end to end |
+| 5 | **Recognition benchmark** — 100 images across the board's categories, top-1 and top-3 accuracy, false-confidence rate, published | “Real AI” needs a number attached to it |
+| 6 | **Edit anything** — caregivers can edit a lesson, a word's label and its grammar forms, not only delete them | Correction is how a caregiver makes the board truly personal |
+
+## Soon (3–9 months): make it dependable
+
+| # | Work | Why |
+|---|---|---|
+| 7 | **On-device or edge inference** for vision and speech | Core features would work without a network, and photos would never leave the device |
+| 8 | **Caregiver and clinician mode** — a separate PIN-protected area for vocabulary management and a therapy-plan view | Personalisation without changing the person's screens |
+| 9 | **Better grammar** — a morphology layer for Malayalam and Hindi (case, agreement, verb forms) replacing templates | Correct grammar is the difference between communication and translation |
+| 10 | **More languages** — Tamil, Telugu, Bengali, Kannada, with the same three-way split of interface, speech and vocabulary | Malayalam and Hindi are a start, not a market |
+| 11 | **Personal vocabulary from photos** — a family member's photo with a caregiver-supplied name, never inferred | The words people most need are the most personal |
+| 12 | **Print mode** — export the personal board as a printable, laminated low-tech backup | Paper still works when the battery does not |
+
+## Later (9–18 months): extend the reach
+
+| # | Work | Why |
+|---|---|---|
+| 13 | **Partner app** — the conversation partner's own screen | The phone should not have to be handed back and forth |
+| 14 | **Environmental control** — lights, calling a nurse, through a supported smart-home bridge | Communication and control are the same need |
+| 15 | **Longitudinal data for clinicians** — opt-in, anonymised usage summaries, never sold | Therapists need to see what happens between sessions |
+| 16 | **Offline lessons** — a small bundled library for common objects and topics | The first hour with the app should not need a connection |
+| 17 | **Eye-gaze tuning** — dwell times, larger targets, a calibration flow | Eye gaze is the access method for the people with the least motor control |
+| 18 | **Regional pilot** — partnership with a hospital or NGO, ethics approval, local-language support | Scale without evidence is noise |
+
+## Explicitly not planned
+
+EXPRESS will not add gamified streaks or badges that could make a person feel they are failing at communicating, will not send messages to contacts without confirmation, will not use face recognition or infer identity, age or emotion, will not sell or share usage data, and will not present itself as a medical device without regulatory work.
+
+## How this list will change
+
+Every item above is a hypothesis until a user, a caregiver or a clinician says otherwise. The next version of this document should be written after the formative study and should record what that study changed.

@@ -1,25 +1,109 @@
-import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
-import { Streamdown } from 'streamdown';
+import { BookOpen, Camera, Ear, MessageCircle } from "lucide-react";
+import { useLocation } from "wouter";
+import { BrandMark } from "../components/BrandMark";
+import { AppShell } from "../components/AppShell";
+import { useApp } from "../state/AppState";
 
-/**
- * All content in this page are only for example, replace with your own feature implementation
- * When building pages, remember your instructions in Frontend Workflow, Frontend Best Practices, Design Guide and Common Pitfalls
- */
+const MODULES = [
+  {
+    path: "/speak",
+    key: "speak",
+    descKey: "speakDesc",
+    icon: MessageCircle,
+    color: "var(--module-speak)",
+  },
+  {
+    path: "/show",
+    key: "show",
+    descKey: "showDesc",
+    icon: Camera,
+    color: "var(--module-show)",
+  },
+  {
+    path: "/respond",
+    key: "respond",
+    descKey: "respondDesc",
+    icon: Ear,
+    color: "var(--module-respond)",
+  },
+  {
+    path: "/learn",
+    key: "learn",
+    descKey: "learnDesc",
+    icon: BookOpen,
+    color: "var(--module-learn)",
+  },
+];
+
 export default function Home() {
-  // If theme is switchable in App.tsx, we can implement theme toggling like this:
-  // const { theme, toggleTheme } = useTheme();
+  const { t, lessons } = useApp();
+  const [, navigate] = useLocation();
+  const latest = lessons[0];
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <main>
-        {/* Example: lucide-react for icons */}
-        <Loader2 className="animate-spin" />
-        Example Page
-        {/* Example: Streamdown for markdown rendering */}
-        <Streamdown>Any **markdown** content</Streamdown>
-        <Button variant="default">Example Button</Button>
-      </main>
-    </div>
+    <AppShell showBack={false} wide>
+      <section className="mb-6 mt-2 flex items-center gap-3">
+        <BrandMark className="h-12 w-12" />
+        <div>
+          <h1 className="text-3xl font-extrabold tracking-tight">EXPRESS</h1>
+          <p className="text-sm font-medium text-muted-foreground">{t("tagline")}</p>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="list">
+        {MODULES.map(module => {
+          const Icon = module.icon;
+          const label = t(module.key);
+          return (
+            <button
+              key={module.path}
+              type="button"
+              role="listitem"
+              data-scan
+              onClick={() => navigate(module.path)}
+              onFocus={() => undefined}
+              className="module-card"
+              style={{ color: module.color }}
+              aria-label={`${label}. ${t(module.descKey)}`}
+            >
+              <span
+                className="flex h-14 w-14 items-center justify-center rounded-2xl"
+                style={{ background: `color-mix(in oklab, ${module.color} 16%, white)` }}
+              >
+                <Icon className="h-8 w-8" strokeWidth={2} aria-hidden="true" style={{ color: module.color }} />
+              </span>
+              <span className="flex w-full items-end justify-between gap-2">
+                <span className="flex flex-col gap-1">
+                  <span className="text-2xl font-extrabold tracking-tight text-foreground">{label}</span>
+                  <span className="text-base font-medium leading-snug text-muted-foreground">{t(module.descKey)}</span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {latest ? (
+        <button
+          type="button"
+          data-scan
+          onClick={() => navigate("/learn")}
+          className="panel mt-4 flex w-full items-center justify-between gap-3 p-4 text-left hover:border-primary"
+        >
+          <span className="flex items-center gap-3">
+            <BookOpen className="h-6 w-6 text-[var(--module-learn)]" aria-hidden="true" />
+            <span>
+              <span className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("savedLessons")}</span>
+              <span className="block text-base font-semibold">{latest.title}</span>
+            </span>
+          </span>
+          <span className="text-sm font-semibold text-primary">{t("review")}</span>
+        </button>
+      ) : null}
+
+      <p className="mt-6 text-center text-sm text-muted-foreground">
+        Everyone deserves to be understood.
+      </p>
+    </AppShell>
   );
 }

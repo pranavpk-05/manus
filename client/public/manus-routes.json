@@ -1,0 +1,10 @@
+{
+  "routes": [
+    { "path": "/", "title": "EXPRESS" },
+    { "path": "/speak", "title": "Speak" },
+    { "path": "/show", "title": "Show" },
+    { "path": "/respond", "title": "Respond" },
+    { "path": "/learn", "title": "Learn" },
+    { "path": "/settings", "title": "Settings" }
+  ]
+}
