@@ -63,6 +63,8 @@ All numbers below are automated technical measurements. They do not change the "
 
 **Interpretation.** The classifier never confused gestures; every error was a rejection, the safer failure for assistive use. 68.2% is not good enough to claim reliable communication. This benchmark is harsher than personal use (different people and cameras) and weaker than real use (no video, motion, lighting change, occlusion or tremor). Gestures remain experimental and always require confirmation.
 
+**Browser pipeline check (production QA round).** A public open-palm photograph was looped through Chromium's fake camera at 640 × 480. The real MediaPipe model loaded, six samples were captured at 280 ms spacing, the same pose was recognised, the confirmation card appeared, and the trained profile survived a page reload. This verifies the capture, persistence and recognition plumbing, not physical-camera accuracy; no physical camera, tremor, skin-tone variation or multi-user study has been run.
+
 ## Context recommendations versus the plain board
 
 A scripted Chromium session composed three hospital-visit messages ("I need a doctor", "I want water", "Where is the toilet") with real DOM clicks and 180 ms pacing. Actions include tile/category selections, Say it and Clear.
@@ -89,4 +91,4 @@ One real `ai.simplify` call on: "Before we leave for school, make sure you finis
 
 ## Unverified in this round
 
-Live camera capture and calibration on a video stream; microphone capture on a real device; a live Manus agent task (proxy key 401, no agent key); production offline behaviour of the recommendation data (the `/studio` route itself was loaded from cache with the server stopped).
+A physical camera and a real person using gestures; microphone capture on a real device (permission denial and typed paths were tested); a live Manus agent task (proxy key 401, no agent key). Production offline behaviour was rechecked in the QA round: `/speak` and `/studio` loaded with the server stopped and the board composed a message. Studio graph node detail sentences remain English in Malayalam and Hindi interfaces.

@@ -32,14 +32,28 @@ function UnderstandPanel() {
   const [text, setText] = useState("");
   const [result, setResult] = useState<SimpleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const simplify = trpc.ai.simplify.useMutation({
-    onSuccess: data => {
-      setResult(data as SimpleResult);
-      setError(null);
-      logInteraction("understand", data.summary);
-    },
-    onError: () => setError(t("understandOffline")),
-  });
+  const requestSeq = useRef(0);
+  const simplify = trpc.ai.simplify.useMutation();
+
+  const submit = () => {
+    const requestId = ++requestSeq.current;
+    simplify.mutate(
+      { text: text.trim(), lang },
+      {
+        onSuccess: data => {
+          if (requestId !== requestSeq.current) return;
+          setResult(data as SimpleResult);
+          setError(null);
+          logInteraction("understand", t("eventUnderstand"));
+        },
+        onError: () => {
+          if (requestId !== requestSeq.current) return;
+          setResult(null);
+          setError(t("understandOffline"));
+        },
+      }
+    );
+  };
 
   return (
     <details className="panel p-4">
@@ -47,16 +61,25 @@ function UnderstandPanel() {
       <p className="mt-1 text-sm text-muted-foreground">{t("understandLongHelp")}</p>
       <textarea
         value={text}
-        onChange={event => setText(event.target.value)}
+        onChange={event => {
+          requestSeq.current += 1;
+          setText(event.target.value);
+          setResult(null);
+          setError(null);
+        }}
         rows={3}
+        maxLength={1200}
         aria-label={t("understandLong")}
         className="mt-2 w-full rounded-xl border border-input bg-card p-3 text-base"
       />
+      <p className="mt-1 text-right text-xs text-muted-foreground" aria-live="polite">
+        {1200 - text.length} {t("charactersLeft")}
+      </p>
       <button
         type="button"
         data-scan
         className="btn btn-primary mt-2 w-full sm:w-auto"
-        onClick={() => simplify.mutate({ text: text.trim(), lang: outLang })}
+        onClick={submit}
         disabled={text.trim().length < 8 || simplify.isPending}
       >
         {simplify.isPending ? t("simplifying") : t("makeSimple")}
@@ -68,7 +91,7 @@ function UnderstandPanel() {
       ) : null}
       {result ? (
         <div className="mt-3">
-          <p className="text-lg font-bold" lang={outLang}>
+          <p className="text-lg font-bold" lang={lang}>
             {result.summary}
           </p>
           <h3 className="mt-3 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("understandSteps")}</h3>
@@ -99,7 +122,7 @@ function UnderstandPanel() {
               <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("keptConditions")}</h3>
               <ul className="mt-1 flex flex-wrap gap-1.5">
                 {result.preserved.map((item, index) => (
-                  <li key={index} className="chip">
+                  <li key={index} className="chip" lang={lang}>
                     {item}
                   </li>
                 ))}
@@ -185,7 +208,7 @@ export default function Respond() {
     // The partner's language is independent of the screen and of the reply voice.
     const outcome = await transcribe(blob, partnerLang);
     if (!outcome.ok || !outcome.text) {
-      setError(outcome.error ?? t("aiUnavailable"));
+      setError(t("aiUnavailable"));
       setStage(conversation ? "answers" : "idle");
       return;
     }
@@ -644,14 +667,17 @@ function RepairPanel({
   const [value, setValue] = useState("");
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<Recorder | null>(null);
 
   const start = async () => {
+    setError(null);
     try {
       recorderRef.current = await startRecording();
       setRecording(true);
     } catch {
       setRecording(false);
+      setError(t("micDenied"));
     }
   };
 
@@ -661,13 +687,22 @@ function RepairPanel({
     if (!recorder) return;
     setRecording(false);
     setBusy(true);
-    const blob = await recorder.stop();
-    if (blob && blob.size > 1200) {
-      const outcome = await transcribe(blob, partnerLang);
-      if (outcome.ok && outcome.text) {
-        setValue(outcome.text);
-        onAsk(outcome.text);
+    setError(null);
+    try {
+      const blob = await recorder.stop();
+      if (!blob || blob.size <= 1200) {
+        setError(t("noMic"));
+      } else {
+        const outcome = await transcribe(blob, partnerLang);
+        if (outcome.ok && outcome.text) {
+          setValue(outcome.text);
+          onAsk(outcome.text);
+        } else {
+          setError(t("aiUnavailable"));
+        }
       }
+    } catch {
+      setError(t("noMic"));
     }
     setBusy(false);
   };
@@ -692,6 +727,11 @@ function RepairPanel({
           {busy ? t("loading") : submitLabel}
         </button>
       </div>
+      {error ? (
+        <p className="mt-2 rounded-lg border border-border bg-card p-2 text-sm" role="alert">
+          {error}
+        </p>
+      ) : null}
       {options?.length ? (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {options.map((option, index) => (

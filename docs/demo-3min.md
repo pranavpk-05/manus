@@ -2,7 +2,7 @@
 
 **Goal:** show one person's language becoming visible, useful and reversible — without pretending the AI is always right.
 
-**Before the room:** open the deployed app on a phone-sized window; English interface and speech; scanning off; volume up; one saved gesture, one hospital association and one approved pack already present. Keep a typed fallback for every microphone step.
+**Before the room:** open the deployed app on a phone-sized window; English interface and speech; scanning off; volume up; **Settings → Personal gestures (experimental) enabled**; one saved gesture, one hospital association and one approved pack already present. Create the association by actually speaking a Hospital message: selections are recorded only after **Say it**. Keep a typed fallback for every microphone step.
 
 ## 0:00–0:20 — The problem
 
@@ -43,7 +43,7 @@ No slides. Point at the four buttons.
 ## 2:10–2:40 — Personal gestures and the Studio test
 
 - **Speak → Personal gestures**. Show the trained gesture ("Open hand = Hello"). Hold it; the meaning appears and waits for confirmation. Tap confirm; it speaks in the output language.
-- Open **Studio → Recognition test**, run it. Report the person's own leave-one-out result and the unrelated-shape rejection.
+- Open **Studio → Recognition test**, run it. Report the person's own leave-one-out result and the held-out real-gesture rejection: one whole gesture is hidden from training, then its own samples are tested. With fewer than two gestures the screen says so instead of inventing a score.
 
 > "On 22 real hand photos the same classifier scored 68.2% held out, with zero wrong gestures and 86.4% of unseen gestures rejected. That is why gestures are experimental and always confirmed — not a claim of clinical accuracy."
 

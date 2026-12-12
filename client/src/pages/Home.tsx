@@ -55,20 +55,14 @@ export default function Home() {
         <p className="mt-2 max-w-[46ch] text-base font-medium leading-snug text-muted-foreground">{t("identitySub")}</p>
         <div className="mt-3 grid grid-cols-3 gap-2">
           {[
-            { key: "capExpress", desc: "capExpressDesc", path: "/speak" },
-            { key: "capUnderstand", desc: "capUnderstandDesc", path: "/respond" },
-            { key: "capGrow", desc: "capGrowDesc", path: "/learn" },
+            { key: "capExpress", desc: "capExpressDesc" },
+            { key: "capUnderstand", desc: "capUnderstandDesc" },
+            { key: "capGrow", desc: "capGrowDesc" },
           ].map(item => (
-            <button
-              key={item.key}
-              type="button"
-              data-scan
-              onClick={() => navigate(item.path)}
-              className="rounded-xl border border-border bg-card p-2.5 text-left hover:border-primary"
-            >
+            <div key={item.key} className="rounded-xl border border-border bg-card p-2.5 text-left">
               <span className="block text-sm font-extrabold">{t(item.key)}</span>
               <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t(item.desc)}</span>
-            </button>
+            </div>
           ))}
         </div>
       </section>

@@ -58,6 +58,7 @@ export default function Speak() {
   const [repairDismissed, setRepairDismissed] = useState<string | null>(null);
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<Concept[]>([]);
+  const [acceptedTokens, setAcceptedTokens] = useState<boolean[]>([]);
   const [clarify, setClarify] = useState<Concept | null>(null);
   const [options, setOptions] = useState<MessageOption[] | null>(null);
   const [pendingOption, setPendingOption] = useState<MessageOption | null>(null);
@@ -129,6 +130,7 @@ export default function Speak() {
     setOverride(labels[outLang]);
     setOptions(null);
     setTokens([concept]);
+    setAcceptedTokens([false]);
     startedAt.current = startedAt.current ?? Date.now();
     logInteraction("select", labels.en, { context: context ?? undefined });
     if (settings.audioGuidance) void speakText(labels[outLang]);
@@ -145,11 +147,9 @@ export default function Speak() {
     setOverride(null);
     setOptions(null);
     setTokens(prev => [...prev, concept]);
+    setAcceptedTokens(prev => [...prev, acceptedFromSuggestion]);
     startedAt.current = startedAt.current ?? Date.now();
-    recordUsage(concept.id, { context: context ?? undefined, accepted: acceptedFromSuggestion });
-    logInteraction(acceptedFromSuggestion ? "recommendation-accepted" : "select", concept.labels.en, {
-      context: context ?? undefined,
-    });
+    logInteraction("select", concept.labels.en, { context: context ?? undefined });
     if (concept.clarifications?.length) setClarify(concept);
     if (settings.audioGuidance) void speakText(concept.labels[outLang]);
   };
@@ -157,6 +157,7 @@ export default function Speak() {
   const removeToken = (index: number) => {
     suggestSeq.current += 1;
     setTokens(prev => prev.filter((_, i) => i !== index));
+    setAcceptedTokens(prev => prev.filter((_, i) => i !== index));
     setOverride(null);
     setOptions(null);
   };
@@ -164,6 +165,7 @@ export default function Speak() {
   const undo = () => {
     suggestSeq.current += 1;
     setTokens(prev => prev.slice(0, -1));
+    setAcceptedTokens(prev => prev.slice(0, -1));
     setOverride(null);
     setOptions(null);
   };
@@ -172,6 +174,7 @@ export default function Speak() {
     suggestSeq.current += 1;
     startedAt.current = null;
     setTokens([]);
+    setAcceptedTokens([]);
     setClarify(null);
     setOptions(null);
     setOverride(null);
@@ -192,6 +195,16 @@ export default function Speak() {
   const sayMessage = () => {
     if (!previewText) return;
     const duration = startedAt.current ? Date.now() - startedAt.current : undefined;
+    // Only a message the person actually speaks becomes a usage event or a
+    // graph association. Merely tapping and then removing a tile does not.
+    const seen = new Set<string>();
+    tokens.forEach((token, index) => {
+      if (seen.has(token.id)) return;
+      seen.add(token.id);
+      const accepted = Boolean(acceptedTokens[index]);
+      recordUsage(token.id, { context: context ?? undefined, accepted });
+      if (accepted) logInteraction("recommendation-accepted", token.labels.en, { context: context ?? undefined });
+    });
     logInteraction("say", previewText, { context: context ?? undefined, durationMs: duration });
     startedAt.current = null;
     announce(previewText);
@@ -369,7 +382,7 @@ export default function Speak() {
                 showLabels={settings.showLabels}
                 onSelect={child => {
                   setTokens(prev => [...prev, child]);
-                  recordUsage(child.id);
+                  setAcceptedTokens(prev => [...prev, false]);
                   setClarify(null);
                   setOverride(null);
                   setOptions(null);

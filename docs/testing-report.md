@@ -338,3 +338,42 @@ The only key in the sandbox is the 22-character proxy key; `GET https://api.manu
 ### Still unverified
 
 Live camera capture/calibration, microphone capture, a live Manus agent task, and production offline behaviour of the recommendation data (the `/studio` route itself was loaded from cache with the server stopped).
+
+---
+
+## Production QA round — December 2026
+
+The detailed issue-by-issue report is `docs/qa-audit.md`. This section records the final verification only.
+
+### Automated
+
+- `pnpm check`: clean.
+- `pnpm test`: **69 / 69** passing in 11 files.
+- `pnpm build`: production client and server bundles produced.
+- axe-core WCAG 2.1 A/AA: **0 violations** on `/`, `/speak`, `/respond` and `/studio`.
+- Console: no page errors, console errors or HTTP 4xx/5xx on `/`, `/speak`, `/show`, `/respond`, `/learn`, `/settings`, `/studio`.
+- Responsive: no horizontal overflow in **21/21** route-width combinations (7 routes × 375, 768, 1280 px).
+- Real-photo gesture benchmark: 22 samples, **15/22 (68.2%)** held-out correct, **0** wrong gestures, **19/22 (86.4%)** unseen gestures rejected, **0.008 ms** mean classifier time. Fresh output in `docs/evaluation/gesture-results.json`.
+
+### Browser workflows after fixes
+
+| Workflow | Observed result |
+|---|---|
+| Home | Capability descriptions are non-interactive; the four module buttons navigate to `/speak`, `/show`, `/respond` and `/learn` |
+| Understand | `maxLength=1200`; character counter; English request `lang=en`; Malayalam request `lang=ml`; Malayalam summary has `lang="ml"`; editing the text clears the old result |
+| AI latency | English simplification request-to-render: **7.35 s** |
+| AI failure | Aborted simplify request shows “This needs a connection…” and keeps the original text |
+| Privacy | Replay stores the generic “Long message simplified” label, not the summary |
+| Graph | Hospital + Doctor + Say it produced exactly 1 recorded choice; a Water tile selected then removed produced no link; count and link survived reload |
+| Repair | Denied microphone showed “Microphone permission is needed. You can type instead.” |
+| Gestures | Real open-palm image through Chromium fake camera produced 6 spaced samples, recognised the pose, offered confirmation and persisted after reload; camera denial showed a visible alert; Studio with zero/one gesture shows “Record at least two gestures…” |
+| Keyboard | Tab reached graph nodes; Enter opened the “Meal” detail |
+| Offline | Production server stopped: `/speak` and `/studio` loaded, and the board composed a message offline |
+
+### Limitations updated
+
+- Gesture pipeline was exercised with a **prerecorded hand image through a fake camera**, not a physical camera or a person.
+- The 22-photo benchmark is not a user study.
+- Studio graph node *detail sentences* remain English in Malayalam/Hindi interfaces; surrounding labels are localized.
+- AI latency varies and must be allowed for in a live demo.
+- No clinical, WCAG-conformance or population-level claims are made.

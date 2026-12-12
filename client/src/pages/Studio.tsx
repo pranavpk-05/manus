@@ -4,7 +4,7 @@ import { AppShell } from "../components/AppShell";
 import { ConceptIcon } from "../components/ConceptIcon";
 import { buildCommunicationGraph, summariseEvents, type GraphNode } from "../lib/graph";
 import { classifyGesture, thresholdFromSamples, type GestureSample } from "../lib/gesture";
-import type { InteractionEvent } from "../lib/types";
+import { CONTEXTS, LANG_NAMES, type InteractionEvent } from "../lib/types";
 import { useApp } from "../state/AppState";
 
 const KIND_COLORS: Record<GraphNode["kind"], string> = {
@@ -23,53 +23,48 @@ interface TestResult {
   unknownRejected: number;
 }
 
-/** Deterministic pseudo-random hand vector used only as an unrelated shape. */
-function unrelatedVector(seed: number): number[] {
-  let state = seed || 1;
-  const next = () => {
-    state = (state * 1664525 + 1013904223) % 4294967296;
-    return state / 4294967296;
-  };
-  return Array.from({ length: 42 }, () => (next() - 0.5) * 2.4);
-}
-
 /**
  * Leave-one-out test on the person's own recordings. Every sample is classified
  * with the other samples only, so the test never sees its own training example.
- * Unrelated shapes are generated only to test rejection, never as training data.
+ * Unknown-gesture rejection hides one whole gesture from the profile and then
+ * presents its real samples, rather than inventing noise vectors.
  */
 function evaluateProfile(gestures: { id: string; name: string; phrase: string; samples: number[][] }[]): TestResult | null {
   const samples: GestureSample[] = gestures.flatMap(gesture =>
     gesture.samples.map(features => ({ gestureId: gesture.id, name: gesture.name, phrase: gesture.phrase, features }))
   );
-  if (samples.length < 3) return null;
+  if (samples.length < 3 || gestures.filter(gesture => gesture.samples.length).length < 2) return null;
   let correct = 0;
   for (let i = 0; i < samples.length; i++) {
     const held = samples[i];
     const training = samples.filter((_, index) => index !== i);
-    if (!training.some(sample => sample.gestureId !== held.gestureId)) continue;
     const threshold = thresholdFromSamples(training);
     const match = classifyGesture(held.features, training, threshold);
     if (match?.gestureId === held.gestureId) correct += 1;
   }
-  const threshold = thresholdFromSamples(samples);
   let unknownRejected = 0;
-  const unknownTotal = 40;
-  for (let i = 0; i < unknownTotal; i++) {
-    if (!classifyGesture(unrelatedVector(i + 7), samples, threshold)) unknownRejected += 1;
+  let unknownTotal = 0;
+  for (const heldGesture of gestures.filter(gesture => gesture.samples.length)) {
+    const training = samples.filter(sample => sample.gestureId !== heldGesture.id);
+    if (!training.some(sample => sample.gestureId !== heldGesture.id)) continue;
+    const threshold = thresholdFromSamples(training);
+    for (const features of heldGesture.samples) {
+      unknownTotal += 1;
+      if (!classifyGesture(features, training, threshold)) unknownRejected += 1;
+    }
   }
   return { total: samples.length, correct, rejected: samples.length - correct, unknownTotal, unknownRejected };
 }
 
-const EVENT_LABELS: Record<InteractionEvent["kind"], string> = {
-  select: "Selected",
-  recommendation: "Suggestions shown",
-  "recommendation-accepted": "Accepted a suggestion",
-  say: "Spoke",
-  "gesture-match": "Gesture matched",
-  "gesture-confirm": "Gesture confirmed",
-  repair: "Repair",
-  understand: "Understood",
+const EVENT_KEYS: Record<InteractionEvent["kind"], string> = {
+  select: "eventSelect",
+  recommendation: "eventRecommendation",
+  "recommendation-accepted": "eventAccepted",
+  say: "eventSay",
+  "gesture-match": "eventGestureMatch",
+  "gesture-confirm": "eventGestureConfirm",
+  repair: "eventRepair",
+  understand: "eventUnderstand",
 };
 
 export default function Studio() {
@@ -127,18 +122,21 @@ export default function Studio() {
   const recent = events.slice(0, 40);
 
   const runTest = () => {
-    if (!gestureProfile) return;
-    setTest(evaluateProfile(gestureProfile.gestures));
+    setTest(gestureProfile ? evaluateProfile(gestureProfile.gestures) : null);
     setTested(true);
-    logInteraction("gesture-match", "Recognition test run");
+    logInteraction("gesture-match", t("recognitionTest"));
   };
 
   const kindLabel: Record<GraphNode["kind"], string> = {
-    context: "Context",
-    concept: "Concept",
-    gesture: "Gesture",
-    pack: "Pack",
-    preference: "Preference",
+    context: t("kindContext"),
+    concept: t("kindConcept"),
+    gesture: t("kindGesture"),
+    pack: t("kindPack"),
+    preference: t("kindPreference"),
+  };
+  const contextLabel = (id: string) => {
+    const context = CONTEXTS.find(item => item.id === id);
+    return context ? t(context.key) : id;
   };
 
   return (
@@ -231,12 +229,13 @@ export default function Studio() {
                 if (!point) return null;
                 const isSelected = selected === node.id;
                 const radius = node.kind === "context" ? 17 : 9 + node.weight * 2;
+                const label = node.kind === "context" ? contextLabel(node.label) : node.label;
                 return (
                   <g
                     key={node.id}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${node.label}, ${kindLabel[node.kind]}`}
+                    aria-label={`${label}, ${kindLabel[node.kind]}`}
                     aria-pressed={isSelected}
                     onClick={() => setSelected(node.id)}
                     onKeyDown={event => {
@@ -263,7 +262,7 @@ export default function Studio() {
                       className="fill-foreground"
                       style={{ fontSize: node.kind === "context" ? 12 : 10, fontWeight: node.kind === "context" ? 700 : 500 }}
                     >
-                      {node.label.length > 16 ? `${node.label.slice(0, 15)}…` : node.label}
+                      {label.length > 16 ? `${label.slice(0, 15)}…` : label}
                     </text>
                   </g>
                 );
@@ -273,20 +272,20 @@ export default function Studio() {
         </div>
 
         <div className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-          <p><strong>{graph.stats.concepts}</strong> concepts</p>
-          <p><strong>{graph.stats.gestures}</strong> gestures</p>
-          <p><strong>{graph.stats.packs}</strong> packs</p>
-          <p><strong>{graph.stats.confirmedAssociations}</strong> confirmed choices</p>
+          <p><strong>{graph.stats.concepts}</strong> {t("graphStatConcepts")}</p>
+          <p><strong>{graph.stats.gestures}</strong> {t("graphStatGestures")}</p>
+          <p><strong>{graph.stats.packs}</strong> {t("graphStatPacks")}</p>
+          <p><strong>{graph.stats.confirmedAssociations}</strong> {t("graphStatChoices")}</p>
         </div>
 
         {selectedNode ? (
           <div className="mt-3 rounded-xl border border-border p-3" role="status">
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{kindLabel[selectedNode.kind]}</p>
-            <p className="text-lg font-bold">{selectedNode.label}</p>
+            <p className="text-lg font-bold">{selectedNode.kind === "context" ? contextLabel(selectedNode.label) : selectedNode.label}</p>
             <p className="text-sm text-muted-foreground">{selectedNode.detail}</p>
             {selectedNode.kind === "concept" ? (
               <p className="mt-1 text-sm">
-                {associations.filter(item => `concept:${item.conceptId}` === selectedNode.id).map(item => `${item.context}: ${item.count}`).join(" · ") || "No context links yet"}
+                {associations.filter(item => `concept:${item.conceptId}` === selectedNode.id).map(item => `${contextLabel(item.context)}: ${item.count}`).join(" · ") || t("noContextLinks")}
               </p>
             ) : null}
             <button type="button" className="btn mt-2 px-3 py-1 text-sm" onClick={() => setSelected(null)}>
@@ -305,7 +304,7 @@ export default function Studio() {
                 .map(item => (
                   <li key={item.id} className="flex items-center gap-2 rounded-lg border border-border p-2 text-sm">
                     <span className="min-w-0 flex-1">
-                      <strong>{allConcepts.find(concept => concept.id === item.conceptId)?.labels[lang] ?? item.conceptId}</strong> · {item.context} · {item.count} choices · {item.accepted} accepted
+                    <strong>{allConcepts.find(concept => concept.id === item.conceptId)?.labels[lang] ?? item.conceptId}</strong> · {contextLabel(item.context)} · {item.count} {item.count === 1 ? t("choice") : t("choicesCount")} · {item.accepted} {t("acceptedCount")}
                     </span>
                     <button
                       type="button"
@@ -329,7 +328,7 @@ export default function Studio() {
           <BarChart3 className="h-5 w-5" aria-hidden="true" />
           {t("runTest")}
         </button>
-        {tested && !test ? <p className="mt-2 text-sm text-muted-foreground">{t("noSamplesYet")}</p> : null}
+        {tested && !test ? <p className="mt-2 text-sm text-muted-foreground">{gestures.filter(gesture => gesture.samples.length).length < 2 ? t("needTwoGestures") : t("noSamplesYet")}</p> : null}
         {test ? (
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl border border-border p-3">
@@ -344,7 +343,7 @@ export default function Studio() {
             <div className="rounded-xl border border-border p-3">
               <dt className="text-muted-foreground">{t("rejectUnknown")}</dt>
               <dd className="text-2xl font-extrabold">
-                {Math.round((test.unknownRejected / test.unknownTotal) * 100)}%
+                {test.unknownTotal ? `${Math.round((test.unknownRejected / test.unknownTotal) * 100)}%` : "—"}
               </dd>
               <dd className="text-xs text-muted-foreground">
                 {test.unknownRejected} / {test.unknownTotal}
@@ -381,7 +380,7 @@ export default function Studio() {
                   {new Date(event.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <strong>{EVENT_LABELS[event.kind]}</strong>
+                  <strong>{t(EVENT_KEYS[event.kind])}</strong>
                   {event.context ? ` · ${event.context}` : ""}
                   <span className="block break-words text-muted-foreground">{event.detail}</span>
                 </span>
@@ -392,7 +391,7 @@ export default function Studio() {
             ))}
           </ol>
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">No actions recorded yet.</p>
+          <p className="mt-2 text-sm text-muted-foreground">{t("noActions")}</p>
         )}
       </section>
 
@@ -400,7 +399,7 @@ export default function Studio() {
         <h2 className="text-lg font-bold">{t("studioLimits")}</h2>
         <p className="text-sm text-muted-foreground">{t("studioLimitsText")}</p>
         <p className="mt-2 text-xs text-muted-foreground">
-          Concept icons: <ConceptIcon icon="water" className="inline h-4 w-4" /> · Output language: {outLang}
+          {t("conceptIcons")}: <ConceptIcon icon="water" className="inline h-4 w-4" /> · {t("outputLanguageLabel")}: {LANG_NAMES[outLang]}
         </p>
         <a href="/settings" className="btn mt-3 w-fit px-3 py-1 text-sm">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />

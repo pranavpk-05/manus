@@ -8,6 +8,7 @@ import { useApp } from "../state/AppState";
 type Status = "idle" | "loading" | "ready" | "error";
 
 const SAMPLES_PER_GESTURE = 6;
+const SAMPLE_SPACING_MS = 280;
 
 /**
  * Personal gestures, entirely on this device. MediaPipe finds the hand; a
@@ -37,6 +38,7 @@ export function GesturePanel() {
   const recordingRef = useRef<GestureDefinition | null>(null);
   const profileRef = useRef<GestureProfile | null>(gestureProfile);
   const candidateRef = useRef<GestureMatch | null>(null);
+  const lastSampleAtRef = useRef(0);
   profileRef.current = gestureProfile;
   candidateRef.current = candidate;
 
@@ -62,13 +64,22 @@ export function GesturePanel() {
     try {
       const { FilesetResolver, HandLandmarker } = await import("@mediapipe/tasks-vision");
       const fileset = await FilesetResolver.forVisionTasks("/mediapipe");
-      const landmarker = await HandLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: "/models/hand_landmarker.task", delegate: "GPU" },
-        runningMode: "VIDEO",
-        numHands: 1,
-        minHandDetectionConfidence: 0.6,
-        minTrackingConfidence: 0.5,
-      });
+      const create = (delegate: "GPU" | "CPU") =>
+        HandLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: "/models/hand_landmarker.task", delegate },
+          runningMode: "VIDEO",
+          numHands: 1,
+          minHandDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.5,
+        });
+      // Some browsers expose WebGL but cannot run the GPU delegate. Fall back
+      // to CPU instead of failing the whole gesture feature.
+      let landmarker: HandLandmarker;
+      try {
+        landmarker = await create("GPU");
+      } catch {
+        landmarker = await create("CPU");
+      }
       landmarkerRef.current = landmarker;
       setStatus("ready");
       return landmarker;
@@ -114,7 +125,10 @@ export function GesturePanel() {
       const profile = profileRef.current;
       const trainer = recordingRef.current;
 
-      if (trainer && features) {
+      if (!features) historyRef.current = [];
+
+      if (trainer && features && Date.now() - lastSampleAtRef.current >= SAMPLE_SPACING_MS) {
+        lastSampleAtRef.current = Date.now();
         trainer.samples.push(features);
         setProgress(trainer.samples.length);
         if (trainer.samples.length >= SAMPLES_PER_GESTURE) {
@@ -144,12 +158,14 @@ export function GesturePanel() {
     if (!landmarkerRef.current) return;
     recordingRef.current = { ...gesture, samples: [] };
     historyRef.current = [];
+    lastSampleAtRef.current = 0;
     setRecording(gesture.id);
     setProgress(0);
   };
 
   const finishRecording = async (trainer: GestureDefinition) => {
     recordingRef.current = null;
+    lastSampleAtRef.current = 0;
     setRecording(null);
     setProgress(0);
     if (trainer.samples.length < SAMPLES_PER_GESTURE) return;
