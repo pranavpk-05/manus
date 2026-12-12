@@ -112,7 +112,7 @@ export interface Lesson {
 export interface SavedLesson extends Lesson {
   id: string;
   lang: Lang;
-  source: "object" | "document" | "topic";
+  source: "object" | "document" | "topic" | "agent";
   sourceLabel?: string;
   createdAt: number;
   reviewed?: boolean;
@@ -135,6 +135,10 @@ export interface Settings {
   scanEnabled: boolean;
   scanSpeedMs: number;
   scanAutoSpeak: boolean;
+  /** Caregiver consent for background Manus agent tasks. */
+  agentEnabled: boolean;
+  /** Consent to send learning counts (no photos or conversations) to the agent. */
+  agentShareLearning: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -153,6 +157,8 @@ export const DEFAULT_SETTINGS: Settings = {
   scanEnabled: false,
   scanSpeedMs: 1600,
   scanAutoSpeak: false,
+  agentEnabled: false,
+  agentShareLearning: false,
 };
 
 export interface UsageEvent {
@@ -222,4 +228,90 @@ export interface ConversationTurn {
   text: string;
   lang: Lang;
   at: number;
+}
+
+/* --------------------------- Situation packs (agent) --------------------------- */
+
+export type SituationId = "hospital" | "shopping" | "restaurant" | "travel" | "classroom" | "social";
+
+export const SITUATIONS: { id: SituationId; label: string; hint: string }[] = [
+  { id: "hospital", label: "Hospital visit", hint: "Waiting room, nurse, doctor, pain, tests" },
+  { id: "shopping", label: "Shopping", hint: "Finding items, prices, paying" },
+  { id: "restaurant", label: "Restaurant", hint: "Ordering, allergies, asking for the bill" },
+  { id: "travel", label: "Travel", hint: "Bus, train, airport, directions, delays" },
+  { id: "classroom", label: "Classroom", hint: "Asking for repetition, materials, a break" },
+  { id: "social", label: "Social", hint: "Greetings, joining in, leaving politely" },
+];
+
+export interface PackPhrase {
+  id: string;
+  labels: Labels;
+  phrase: Labels;
+  icon: string;
+}
+
+export interface SituationPack {
+  id: string;
+  situation: SituationId;
+  title: string;
+  summary: string;
+  groups: { name: string; phrases: PackPhrase[] }[];
+  likelyQuestions: { question: Labels; answerHint: string }[];
+  practice: { prompt: Labels }[];
+  lang: Lang;
+  createdAt: number;
+}
+
+export interface PhraseShortcut {
+  id: string;
+  label: Labels;
+  phrase: Labels;
+  icon: string;
+  replaces: string[];
+  reason: string;
+  createdAt: number;
+}
+
+export type AgentJobStatus = "running" | "waiting" | "done" | "error" | "cancelled";
+
+export interface AgentLessonResult extends Lesson {
+  focus_concepts: { key: string; label: string; reason: string }[];
+  review_activities: LessonActivity[];
+}
+
+export interface AgentPackResult {
+  title: string;
+  summary: string;
+  groups: {
+    name: string;
+    phrases: {
+      label_en: string;
+      label_ml: string;
+      label_hi: string;
+      icon: string;
+      phrase_en: string;
+      phrase_ml: string;
+      phrase_hi: string;
+    }[];
+  }[];
+  likely_questions: { question_en: string; question_ml: string; question_hi: string; answer_hint: string }[];
+  practice: { prompt_en: string; prompt_ml: string; prompt_hi: string }[];
+}
+
+export interface AgentShortcutResult {
+  summary: string;
+  shortcuts: Omit<PhraseShortcut, "id" | "createdAt">[];
+}
+
+export interface AgentJob {
+  id: string;
+  kind: "lesson" | "pack" | "shortcuts";
+  status: AgentJobStatus;
+  createdAt: number;
+  updatedAt: number;
+  taskUrl?: string;
+  result?: unknown;
+  error?: string;
+  errorCode?: string;
+  cached?: boolean;
 }

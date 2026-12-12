@@ -7,8 +7,10 @@ import { ConceptTile, OptionTile } from "../components/Tiles";
 import { CATEGORY_ORDER } from "../lib/concepts";
 import { buildSentence, optionText } from "../lib/sentence";
 import { trpc } from "../lib/trpc";
-import type { Concept, ConceptCategory, MessageOption } from "../lib/types";
+import type { Concept, ConceptCategory, Labels, MessageOption } from "../lib/types";
 import { useApp } from "../state/AppState";
+
+type BoardTab = ConceptCategory | "packs" | "shortcuts";
 
 const CLARIFY_QUESTIONS: Record<string, [string, string, string]> = {
   pain: ["Where is the pain?", "വേദന എവിടെയാണ്?", "दर्द कहाँ है?"],
@@ -18,8 +20,9 @@ const CLARIFY_QUESTIONS: Record<string, [string, string, string]> = {
 };
 
 export default function Speak() {
-  const { settings, allConcepts, frequentConcepts, t, lang, outLang, announce, recordUsage, speakText } = useApp();
-  const [category, setCategory] = useState<ConceptCategory>("core");
+  const { settings, allConcepts, frequentConcepts, t, lang, outLang, announce, recordUsage, speakText, packs, shortcuts } = useApp();
+  const [category, setCategory] = useState<BoardTab>("core");
+  const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<Concept[]>([]);
   const [clarify, setClarify] = useState<Concept | null>(null);
   const [options, setOptions] = useState<MessageOption[] | null>(null);
@@ -39,9 +42,30 @@ export default function Speak() {
   const previewText = override ?? (sentence ? sentence[outLang] : "");
 
   const visible = useMemo(() => {
+    if (category === "packs" || category === "shortcuts") return [];
     if (category === "custom") return allConcepts.filter(c => c.source !== "core");
     return allConcepts.filter(c => c.category === category);
   }, [allConcepts, category]);
+
+  const selectedPack = packs.find(p => p.id === selectedPackId) ?? packs[0] ?? null;
+
+  /** A pack phrase is a complete utterance, stored as a fixed-label concept. */
+  const addPhrase = (labels: Labels, icon: string, id: string) => {
+    const concept: Concept = {
+      id,
+      role: "phrase",
+      category: "custom",
+      icon,
+      labels,
+      fixed: labels,
+      source: "custom",
+      approved: true,
+    };
+    setOverride(labels[outLang]);
+    setOptions(null);
+    setTokens([concept]);
+    if (settings.audioGuidance) void speakText(labels[outLang]);
+  };
 
   useEffect(() => {
     if (!settings.audioGuidance) return;
@@ -273,25 +297,120 @@ export default function Speak() {
             </button>
           );
         })}
+        {packs.length ? (
+          <button
+            type="button"
+            data-scan
+            role="tab"
+            aria-selected={category === "packs"}
+            onClick={() => setCategory("packs")}
+            className={`btn shrink-0 px-3 text-sm ${category === "packs" ? "btn-primary" : ""}`}
+          >
+            {t("packs")}
+          </button>
+        ) : null}
+        {shortcuts.length ? (
+          <button
+            type="button"
+            data-scan
+            role="tab"
+            aria-selected={category === "shortcuts"}
+            onClick={() => setCategory("shortcuts")}
+            className={`btn shrink-0 px-3 text-sm ${category === "shortcuts" ? "btn-primary" : ""}`}
+          >
+            {t("addShortcut")}
+          </button>
+        ) : null}
       </div>
 
-      <div
-        className="grid gap-2"
-        style={{ gridTemplateColumns: `repeat(${Math.min(settings.tilesPerRow, 4)}, minmax(0, 1fr))` }}
-      >
-        {visible.map(concept => (
-          <ConceptTile
-            key={concept.id}
-            concept={concept}
-            lang={lang}
-            showLabels={settings.showLabels}
-            selected={tokens.some(token => token.id === concept.id)}
-            onSelect={addConcept}
-          />
-        ))}
-      </div>
+      {category === "packs" ? (
+        <section aria-label={t("situationPacks")}>
+          <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+            {packs.map(pack => (
+              <button
+                key={pack.id}
+                type="button"
+                data-scan
+                aria-pressed={selectedPack?.id === pack.id}
+                className={`btn shrink-0 px-3 text-sm ${selectedPack?.id === pack.id ? "btn-primary" : ""}`}
+                onClick={() => setSelectedPackId(pack.id)}
+              >
+                {pack.title}
+              </button>
+            ))}
+          </div>
+          {selectedPack ? (
+            <div className="grid gap-3">
+              {selectedPack.groups.map(group => (
+                <div key={group.name}>
+                  <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{group.name}</h2>
+                  <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(settings.tilesPerRow, 4)}, minmax(0, 1fr))` }}>
+                    {group.phrases.map(phrase => (
+                      <button
+                        key={phrase.id}
+                        type="button"
+                        data-scan
+                        className="tile"
+                        aria-label={phrase.phrase[outLang]}
+                        onClick={() => addPhrase(phrase.phrase, phrase.icon, `pack-${selectedPack.id}-${phrase.id}`)}
+                      >
+                        <ConceptIcon icon={phrase.icon} className="tile-icon" />
+                        {settings.showLabels ? <span className="tile-label">{phrase.labels[lang]}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {selectedPack.likelyQuestions.length ? (
+                <details className="panel p-3">
+                  <summary className="cursor-pointer text-sm font-bold">{t("likelyQuestions")}</summary>
+                  <ul className="mt-2 grid gap-1 text-sm">
+                    {selectedPack.likelyQuestions.map((q, i) => (
+                      <li key={i} className="rounded-lg border border-border p-2">
+                        {q.question[outLang]}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : category === "shortcuts" ? (
+        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(settings.tilesPerRow, 4)}, minmax(0, 1fr))` }}>
+          {shortcuts.map(shortcut => (
+            <button
+              key={shortcut.id}
+              type="button"
+              data-scan
+              className="tile"
+              aria-label={shortcut.phrase[outLang]}
+              onClick={() => addPhrase(shortcut.phrase, shortcut.icon, shortcut.id)}
+            >
+              <ConceptIcon icon={shortcut.icon} className="tile-icon" />
+              {settings.showLabels ? <span className="tile-label">{shortcut.label[lang]}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div
+          className="grid gap-2"
+          style={{ gridTemplateColumns: `repeat(${Math.min(settings.tilesPerRow, 4)}, minmax(0, 1fr))` }}
+        >
+          {visible.map(concept => (
+            <ConceptTile
+              key={concept.id}
+              concept={concept}
+              lang={lang}
+              showLabels={settings.showLabels}
+              selected={tokens.some(token => token.id === concept.id)}
+              onSelect={addConcept}
+            />
+          ))}
+        </div>
+      )}
 
-      {!visible.length ? (
+      {!visible.length && category !== "packs" && category !== "shortcuts" ? (
         <p className="panel mt-2 p-4 text-center text-sm text-muted-foreground">
           {t("customWordHelp")}
         </p>

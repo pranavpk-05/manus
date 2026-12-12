@@ -5,25 +5,42 @@ import {
   clearAllData,
   deleteConcept,
   deleteLesson,
+  deletePack,
   deleteScene,
+  deleteShortcut,
   loadConcepts,
   loadLessons,
+  loadPacks,
   loadProgress,
   loadResults,
   loadScenes,
+  loadShortcuts,
   loadSettings,
   loadUsage,
   logUsage,
   saveConcept,
   saveLesson,
+  savePack,
   saveProgress,
   saveResult,
   saveScene,
+  saveShortcut,
   saveSettings,
 } from "../lib/storage";
 import { onSpeakingChange, speak as speakText, stopSpeaking } from "../lib/speech";
 import { nextSchedule } from "../lib/progress";
-import type { Concept, ConceptProgress, Lang, LessonResultRecord, SavedLesson, SavedScene, Settings, UsageEvent } from "../lib/types";
+import type {
+  Concept,
+  ConceptProgress,
+  Lang,
+  LessonResultRecord,
+  PhraseShortcut,
+  SavedLesson,
+  SavedScene,
+  Settings,
+  SituationPack,
+  UsageEvent,
+} from "../lib/types";
 import { DEFAULT_SETTINGS } from "../lib/types";
 
 interface AppStateValue {
@@ -62,6 +79,12 @@ interface AppStateValue {
   dueProgress: ConceptProgress[];
   results: LessonResultRecord[];
   recordLessonResult: (result: LessonResultRecord) => Promise<void>;
+  packs: SituationPack[];
+  addPack: (pack: SituationPack) => Promise<void>;
+  removePack: (id: string) => Promise<void>;
+  shortcuts: PhraseShortcut[];
+  addShortcut: (shortcut: PhraseShortcut) => Promise<void>;
+  removeShortcut: (id: string) => Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateValue | null>(null);
@@ -74,6 +97,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [scenes, setScenes] = useState<SavedScene[]>([]);
   const [progress, setProgress] = useState<ConceptProgress[]>([]);
   const [results, setResults] = useState<LessonResultRecord[]>([]);
+  const [packs, setPacks] = useState<SituationPack[]>([]);
+  const [shortcuts, setShortcuts] = useState<PhraseShortcut[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [overlayText, setOverlayText] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -84,7 +109,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [stored, concepts, savedLessons, events, savedScenes, savedProgress, savedResults] = await Promise.all([
+      const [stored, concepts, savedLessons, events, savedScenes, savedProgress, savedResults, savedPacks, savedShortcuts] = await Promise.all([
         loadSettings(),
         loadConcepts(),
         loadLessons(),
@@ -92,6 +117,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         loadScenes(),
         loadProgress(),
         loadResults(),
+        loadPacks(),
+        loadShortcuts(),
       ]);
       if (cancelled) return;
       setSettings(stored);
@@ -101,6 +128,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setScenes(savedScenes);
       setProgress(savedProgress);
       setResults(savedResults);
+      setPacks(savedPacks);
+      setShortcuts(savedShortcuts);
       setReady(true);
     })();
     return () => {
@@ -280,6 +309,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setResults(prev => [...prev.filter(r => r.lessonId !== result.lessonId), result]);
   }, []);
 
+  const addPack = useCallback(async (pack: SituationPack) => {
+    await savePack(pack);
+    setPacks(prev => [pack, ...prev.filter(p => p.id !== pack.id)]);
+  }, []);
+
+  const removePack = useCallback(async (id: string) => {
+    await deletePack(id);
+    setPacks(prev => prev.filter(p => p.id !== id));
+  }, []);
+
+  const addShortcut = useCallback(async (shortcut: PhraseShortcut) => {
+    await saveShortcut(shortcut);
+    setShortcuts(prev => [shortcut, ...prev.filter(s => s.id !== shortcut.id)]);
+  }, []);
+
+  const removeShortcut = useCallback(async (id: string) => {
+    await deleteShortcut(id);
+    setShortcuts(prev => prev.filter(s => s.id !== id));
+  }, []);
+
   const clearEverything = useCallback(async () => {
     await clearAllData();
     setCustomConcepts([]);
@@ -288,6 +337,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setScenes([]);
     setProgress([]);
     setResults([]);
+    setPacks([]);
+    setShortcuts([]);
     setSettings(DEFAULT_SETTINGS);
   }, []);
 
@@ -329,6 +380,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     dueProgress,
     results,
     recordLessonResult,
+    packs,
+    addPack,
+    removePack,
+    shortcuts,
+    addShortcut,
+    removeShortcut,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

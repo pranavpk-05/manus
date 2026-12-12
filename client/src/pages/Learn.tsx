@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AppShell } from "../components/AppShell";
+import { AgentStatus } from "../components/AgentStatus";
 import { CameraCapture } from "../components/CameraCapture";
 import { ConceptIcon } from "../components/ConceptIcon";
 import { fileToDataUrl } from "../lib/image";
@@ -23,7 +24,9 @@ import { isFinished, lessonStepCount, nextStep, previousStep } from "../lib/less
 import { LESSON_TOPICS, guessIcon } from "../lib/concepts";
 import { extractPdfText } from "../lib/pdf";
 import { trpc } from "../lib/trpc";
-import type { Concept, Lesson, LessonActivity, RecognizeResult, RecognizedObject, SavedLesson } from "../lib/types";
+import { cacheAgentResult, readAgentCache } from "../lib/storage";
+import { useAgentJob } from "../lib/useAgentJob";
+import type { AgentLessonResult, Concept, Lesson, LessonActivity, RecognizeResult, RecognizedObject, SavedLesson } from "../lib/types";
 import { useApp } from "../state/AppState";
 
 type Mode = "home" | "camera" | "analyzing" | "objects" | "generating" | "doc" | "pageCamera" | "text" | "player";
@@ -40,7 +43,8 @@ function makeSavedLesson(lesson: Lesson, lang: SavedLesson["lang"], source: Save
 }
 
 export default function Learn() {
-  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText, dueProgress, recordAttempt, allConcepts } = useApp();
+  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText, dueProgress, recordAttempt, allConcepts, progress, customConcepts, settings } =
+    useApp();
   const [, navigate] = useLocation();
   const [mode, setMode] = useState<Mode>("home");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -50,6 +54,8 @@ export default function Learn() {
   const [active, setActive] = useState<SavedLesson | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [personal, setPersonal] = useState<AgentLessonResult | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
   const pdfRef = useRef<HTMLInputElement | null>(null);
 
   const recognize = trpc.ai.recognize.useMutation();
@@ -57,6 +63,15 @@ export default function Learn() {
   const lessonText = trpc.ai.lessonFromText.useMutation();
   const lessonPage = trpc.ai.lessonFromImagePage.useMutation();
   const lessonTopic = trpc.ai.lessonFromTopic.useMutation();
+  const agentStatus = trpc.agent.status.useQuery(undefined, { refetchInterval: 30_000, retry: false });
+  const personalMutation = trpc.agent.lesson.useMutation();
+  const personalJob = useAgentJob();
+
+  useEffect(() => {
+    if (personalJob.job?.status === "done" && personalJob.job.result) {
+      setPersonal(personalJob.job.result as AgentLessonResult);
+    }
+  }, [personalJob.job]);
 
   const busy = lessonObject.isPending || lessonText.isPending || lessonPage.isPending || lessonTopic.isPending;
 
@@ -188,6 +203,62 @@ export default function Learn() {
     );
   };
 
+  const makePersonalLesson = async () => {
+    setAgentError(null);
+    if (!settings.agentEnabled) {
+      setAgentError(t("turnOnAgent"));
+      return;
+    }
+    if (!settings.agentShareLearning) {
+      setAgentError(t("needConsent"));
+      return;
+    }
+    if (!agentStatus.data?.configured) {
+      setAgentError(t("agentNotConfigured"));
+      return;
+    }
+    const now = Date.now();
+    const focus = progress
+      .slice()
+      .sort((a, b) => b.lastAt - a.lastAt)
+      .slice(0, 8)
+      .map(item => {
+        const vocabWord = item.key.startsWith("vocab:") ? item.key.slice(6) : null;
+        const concept = allConcepts.find(c => c.id === item.key);
+        const label = vocabWord ?? concept?.labels[outLang] ?? item.key;
+        const status: "saved" | "practised" | "demonstrated" | "due" =
+          item.attempts === 0 ? "saved" : item.dueAt <= now ? "due" : item.correct > 0 ? "demonstrated" : "practised";
+        return { key: item.key, label, status, attempts: item.attempts, correct: item.correct };
+      });
+    const savedVocabulary = customConcepts
+      .filter(c => !progress.some(p => p.key === c.id))
+      .slice(0, 12)
+      .map(c => c.labels.en);
+    if (!focus.length && !savedVocabulary.length) {
+      setAgentError(t("personalLessonHelp"));
+      return;
+    }
+    const cacheKey = `lesson:${outLang}:${JSON.stringify(focus)}:${JSON.stringify(savedVocabulary)}`;
+    const cached = await readAgentCache(cacheKey);
+    if (cached) {
+      setPersonal(cached as AgentLessonResult);
+      return;
+    }
+    personalMutation.mutate(
+      { lang: outLang, interfaceLang: lang, focus, savedVocabulary },
+      {
+        onSuccess: async job => {
+          personalJob.start(job);
+          if (job.status === "done" && job.result) {
+            setPersonal(job.result as AgentLessonResult);
+            await cacheAgentResult(cacheKey, job.result);
+          }
+        },
+        onError: err => setAgentError(err.message || t("aiUnavailable")),
+      }
+    );
+  };
+
   const onPdf = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
@@ -279,6 +350,85 @@ export default function Learn() {
             </div>
           </section>
 
+          <section aria-label={t("personalLesson")} className="panel p-4">
+            <h2 className="text-lg font-bold">{t("personalLesson")}</h2>
+            <p className="mb-2 text-sm text-muted-foreground">{t("personalLessonHelp")}</p>
+            <button
+              type="button"
+              data-scan
+              className="btn btn-primary"
+              onClick={() => void makePersonalLesson()}
+              disabled={personalJob.busy || personalMutation.isPending || !settings.agentShareLearning}
+            >
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
+              {t("personalLesson")}
+            </button>
+            <div className="mt-2">
+              <AgentStatus job={personalJob.job} pollError={personalJob.pollError} onCancel={() => void personalJob.stop()} />
+            </div>
+            {agentError ? (
+              <p className="mt-2 rounded-lg border border-border bg-card p-2 text-sm" role="alert">
+                {agentError}
+              </p>
+            ) : null}
+            {personal ? (
+              <div className="mt-3 rounded-xl border border-border p-3">
+                <h3 className="text-base font-bold">{personal.title}</h3>
+                <p className="text-sm text-muted-foreground">{personal.objective}</p>
+                {personal.focus_concepts.length ? (
+                  <ul className="mt-2 grid gap-1 text-sm">
+                    {personal.focus_concepts.map(item => (
+                      <li key={item.key} className="rounded-lg border border-border p-2">
+                        <span className="font-semibold">{item.label}</span>
+                        <span className="block text-muted-foreground">{item.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {personal.sections.length} · {personal.activities.length} + {personal.review_activities.length}
+                </p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    data-scan
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const lesson: Lesson = {
+                        title: personal.title,
+                        objective: personal.objective,
+                        sections: personal.sections,
+                        example: personal.example,
+                        activities: personal.activities,
+                        vocabulary: personal.vocabulary,
+                      };
+                      const saved = makeSavedLesson(lesson, outLang, "agent", personal.title);
+                      void addLesson(saved);
+                      setPersonal(null);
+                      personalJob.reset();
+                      setActive(saved);
+                      setMode("player");
+                    }}
+                  >
+                    <Check className="h-5 w-5" aria-hidden="true" />
+                    {t("makeLesson")}
+                  </button>
+                  <button
+                    type="button"
+                    data-scan
+                    className="btn"
+                    onClick={() => {
+                      setPersonal(null);
+                      personalJob.reset();
+                    }}
+                  >
+                    {t("discard")}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
           <section aria-label={t("savedLessons")}>
             <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("savedLessons")}</h2>
             {lessons.length ? (
@@ -290,7 +440,13 @@ export default function Learn() {
                       <span className="min-w-0">
                         <span className="block truncate text-base font-semibold">{lesson.title}</span>
                         <span className="block text-xs text-muted-foreground">
-                          {lesson.source === "object" ? t("objectLesson") : lesson.source === "document" ? t("source") : t("aiLesson")}
+                          {lesson.source === "object"
+                            ? t("objectLesson")
+                            : lesson.source === "document"
+                              ? t("source")
+                              : lesson.source === "agent"
+                                ? t("agent")
+                                : t("aiLesson")}
                           {lesson.sourceLabel ? ` · ${lesson.sourceLabel}` : ""}
                         </span>
                       </span>

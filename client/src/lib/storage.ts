@@ -1,10 +1,20 @@
-import type { Concept, ConceptProgress, LessonResultRecord, SavedLesson, SavedScene, Settings, UsageEvent } from "./types";
+import type {
+  Concept,
+  ConceptProgress,
+  LessonResultRecord,
+  PhraseShortcut,
+  SavedLesson,
+  SavedScene,
+  Settings,
+  SituationPack,
+  UsageEvent,
+} from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
 const DB_NAME = "express";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
-type StoreName = "settings" | "concepts" | "lessons" | "usage" | "scenes" | "progress" | "results";
+type StoreName = "settings" | "concepts" | "lessons" | "usage" | "scenes" | "progress" | "results" | "packs" | "shortcuts" | "agentCache";
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -25,6 +35,9 @@ function openDb(): Promise<IDBDatabase | null> {
       if (!db.objectStoreNames.contains("scenes")) db.createObjectStore("scenes", { keyPath: "id" });
       if (!db.objectStoreNames.contains("progress")) db.createObjectStore("progress", { keyPath: "key" });
       if (!db.objectStoreNames.contains("results")) db.createObjectStore("results", { keyPath: "lessonId" });
+      if (!db.objectStoreNames.contains("packs")) db.createObjectStore("packs", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("shortcuts")) db.createObjectStore("shortcuts", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("agentCache")) db.createObjectStore("agentCache");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
@@ -56,6 +69,9 @@ const memory = {
   scenes: new Map<string, SavedScene>(),
   progress: new Map<string, ConceptProgress>(),
   results: new Map<string, LessonResultRecord>(),
+  packs: new Map<string, SituationPack>(),
+  shortcuts: new Map<string, PhraseShortcut>(),
+  agentCache: new Map<string, { at: number; value: unknown }>(),
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -153,6 +169,54 @@ export async function saveResult(result: LessonResultRecord): Promise<void> {
   await run("results", "readwrite", s => s.put(result));
 }
 
+/* --------------------------- Agent results (local) --------------------------- */
+
+export async function loadPacks(): Promise<SituationPack[]> {
+  const all = await run<SituationPack[]>("packs", "readonly", s => s.getAll());
+  const list = all ?? Array.from(memory.packs.values());
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function savePack(pack: SituationPack): Promise<void> {
+  memory.packs.set(pack.id, pack);
+  await run("packs", "readwrite", s => s.put(pack));
+}
+
+export async function deletePack(id: string): Promise<void> {
+  memory.packs.delete(id);
+  await run("packs", "readwrite", s => s.delete(id));
+}
+
+export async function loadShortcuts(): Promise<PhraseShortcut[]> {
+  const all = await run<PhraseShortcut[]>("shortcuts", "readonly", s => s.getAll());
+  const list = all ?? Array.from(memory.shortcuts.values());
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveShortcut(shortcut: PhraseShortcut): Promise<void> {
+  memory.shortcuts.set(shortcut.id, shortcut);
+  await run("shortcuts", "readwrite", s => s.put(shortcut));
+}
+
+export async function deleteShortcut(id: string): Promise<void> {
+  memory.shortcuts.delete(id);
+  await run("shortcuts", "readwrite", s => s.delete(id));
+}
+
+/** Cache finished agent results locally so a repeat does not cost a new task. */
+export async function cacheAgentResult(key: string, value: unknown): Promise<void> {
+  const entry = { at: Date.now(), value };
+  memory.agentCache.set(key, entry);
+  await run("agentCache", "readwrite", s => s.put(entry, key));
+}
+
+export async function readAgentCache(key: string, maxAgeMs = 24 * 60 * 60_000): Promise<unknown | null> {
+  const entry = await run<{ at: number; value: unknown } | undefined>("agentCache", "readonly", s => s.get(key));
+  const found = entry ?? memory.agentCache.get(key);
+  if (!found || Date.now() - found.at > maxAgeMs) return null;
+  return found.value;
+}
+
 export async function clearAllData(): Promise<void> {
   memory.concepts.clear();
   memory.lessons.clear();
@@ -160,15 +224,29 @@ export async function clearAllData(): Promise<void> {
   memory.scenes.clear();
   memory.progress.clear();
   memory.results.clear();
+  memory.packs.clear();
+  memory.shortcuts.clear();
+  memory.agentCache.clear();
   memory.settings = null;
-  for (const store of ["settings", "concepts", "lessons", "usage", "scenes", "progress", "results"] as StoreName[]) {
+  for (const store of [
+    "settings",
+    "concepts",
+    "lessons",
+    "usage",
+    "scenes",
+    "progress",
+    "results",
+    "packs",
+    "shortcuts",
+    "agentCache",
+  ] as StoreName[]) {
     await run(store, "readwrite", s => s.clear());
   }
 }
 
 export interface ExportBundle {
   app: "EXPRESS";
-  version: 2;
+  version: 3;
   exportedAt: string;
   settings: Settings;
   concepts: Concept[];
@@ -176,12 +254,14 @@ export interface ExportBundle {
   scenes: SavedScene[];
   progress: ConceptProgress[];
   results: LessonResultRecord[];
+  packs: SituationPack[];
+  shortcuts: PhraseShortcut[];
 }
 
 export async function exportData(settings: Settings): Promise<ExportBundle> {
   return {
     app: "EXPRESS",
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     settings,
     concepts: await loadConcepts(),
@@ -189,5 +269,7 @@ export async function exportData(settings: Settings): Promise<ExportBundle> {
     scenes: await loadScenes(),
     progress: await loadProgress(),
     results: await loadResults(),
+    packs: await loadPacks(),
+    shortcuts: await loadShortcuts(),
   };
 }

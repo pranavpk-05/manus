@@ -145,6 +145,23 @@ Starting checkpoint: commit `3b0ba6a`. The same sandbox and browser were used; e
 
 Gesture registration and recognition were **not** built. The request allowed D only if A–C were stable, and the remaining risks were not acceptable in this round: MediaPipe's wasm and model files would need to be vendored for offline use, camera permission and lighting vary widely on the devices this app targets, and no accuracy figure could be established without a real multi-session recording study. Documenting it as planned is more honest than shipping a recogniser whose error rate is unknown. It stays in `docs/roadmap.md`.
 
+## Manus agent integration
+
+The agent round added two test files. `server/agents/schemas.test.ts` (8 tests) validates the three structured-output schemas: a well-formed pack passes, unknown icons are normalised to "idea", out-of-range phrase counts and oversized strings are clamped, and objects with missing fields or wrong types are rejected before anything reaches the UI. `server/agents/runner.test.ts` (4 tests) runs the job manager against a mocked `fetch`:
+
+| Case | Expected and observed |
+|---|---|
+| Task reports `stopped` while `has_running_background_jobs: true` | Job stays `running`; no result is read early |
+| Task enters `waiting` | `task.stop` is called; job ends `error` with code `needs_input` |
+| User cancels a running job | `task.stop` is called; status `cancelled` |
+| No `MANUS_AGENT_API_KEY` | Request is refused with `not_configured` before any HTTP call |
+
+`pnpm test` after the round: 8 files, 44 tests, all passing. `pnpm check` and `pnpm build` pass.
+
+In the browser (Settings, localhost:3000), with "Allow background agent tasks" on and the key absent, the status card reads "The agent is not set up on this server yet. Everything else works." and pressing "Make this pack" is refused with a clear message; no request leaves the browser. With the toggle off, the refusal names the toggle. The editable pack preview and shortcut approval list were exercised with hand-made result objects (phrase removed, phrase restored, shortcut approved) and the saved pack appeared in SPEAK's Packs tab.
+
+**Not yet demonstrated:** a live Manus task. The `MANUS_API_KEY` available in this sandbox is a forge.manus.ai proxy key; `GET https://api.manus.ai/v2/user.me` returns 401 with it, and no Manus API v2 key was available. The integration therefore remains "implemented and unit-tested against the documented API", not "demonstrated end to end", until a key is supplied and the three workflows are run for real. Credits were not spent and no task was created.
+
 ## What was not tested
 
 - **Camera capture** in a real browser with a physical camera. The sandbox has no camera; the file-upload path uses the same recognition pipeline, but permission handling and the live preview were only inspected in code.

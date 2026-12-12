@@ -1,11 +1,23 @@
-import { Download, ImagePlus, Trash2, Volume2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Download, ImagePlus, Sparkles, Trash2, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { AppShell } from "../components/AppShell";
+import { AgentStatus } from "../components/AgentStatus";
+import { PackPreview, ShortcutPreview } from "../components/AgentPreviews";
 import { ConceptIcon } from "../components/ConceptIcon";
 import { fileToDataUrl } from "../lib/image";
 import { trpc } from "../lib/trpc";
-import { exportData } from "../lib/storage";
-import { LANG_NAMES, LANGS, type Concept, type Lang } from "../lib/types";
+import { cacheAgentResult, exportData, readAgentCache } from "../lib/storage";
+import { useAgentJob } from "../lib/useAgentJob";
+import {
+  LANG_NAMES,
+  LANGS,
+  SITUATIONS,
+  type AgentPackResult,
+  type AgentShortcutResult,
+  type Concept,
+  type Lang,
+  type SituationId,
+} from "../lib/types";
 import { useApp } from "../state/AppState";
 
 function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
@@ -72,8 +84,30 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 }
 
 export default function Settings() {
-  const { settings, updateSettings, t, lang, allConcepts, customConcepts, removeConcept, addConcept, speakText, lessons, removeLesson, clearEverything, announce } =
-    useApp();
+  const {
+    settings,
+    updateSettings,
+    t,
+    lang,
+    outLang,
+    allConcepts,
+    customConcepts,
+    removeConcept,
+    addConcept,
+    speakText,
+    lessons,
+    removeLesson,
+    clearEverything,
+    announce,
+    packs,
+    addPack,
+    removePack,
+    shortcuts,
+    addShortcut,
+    removeShortcut,
+    progress,
+    usage,
+  } = useApp();
   const [confirmClear, setConfirmClear] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhoto, setNewPhoto] = useState<string | null>(null);
@@ -81,6 +115,30 @@ export default function Settings() {
   const [adding, setAdding] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const translate = trpc.ai.translateConcept.useMutation();
+  const agentStatus = trpc.agent.status.useQuery(undefined, { refetchInterval: 30_000, retry: false });
+  const packMutation = trpc.agent.pack.useMutation();
+  const shortcutMutation = trpc.agent.shortcuts.useMutation();
+  const packJob = useAgentJob();
+  const shortcutJob = useAgentJob();
+  const [situation, setSituation] = useState<SituationId>("hospital");
+  const [situationNote, setSituationNote] = useState("");
+  const [packResult, setPackResult] = useState<AgentPackResult | null>(null);
+  const [shortcutResult, setShortcutResult] = useState<AgentShortcutResult | null>(null);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [agentSaved, setAgentSaved] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (packJob.job?.status === "done" && packJob.job.result) {
+      setPackResult(packJob.job.result as AgentPackResult);
+      void cacheAgentResult(`pack:${situation}:${outLang}`, packJob.job.result);
+    }
+  }, [packJob.job, situation, outLang]);
+
+  useEffect(() => {
+    if (shortcutJob.job?.status === "done" && shortcutJob.job.result) {
+      setShortcutResult(shortcutJob.job.result as AgentShortcutResult);
+    }
+  }, [shortcutJob.job]);
 
   const langOptions = LANGS.map(value => ({ value: value as Lang, label: LANG_NAMES[value] }));
 
@@ -124,6 +182,77 @@ export default function Settings() {
           setAddError(t("aiUnavailable"));
           setAdding(false);
         },
+      }
+    );
+  };
+
+
+  const makePack = async () => {
+    setAgentError(null);
+    setAgentSaved(null);
+    if (!settings.agentEnabled) {
+      setAgentError(t("turnOnAgent"));
+      return;
+    }
+    if (!agentStatus.data?.configured) {
+      setAgentError(t("agentNotConfigured"));
+      return;
+    }
+    const personalWords = customConcepts.slice(0, 16).map(c => c.labels.en);
+    const cacheKey = `pack:${situation}:${outLang}`;
+    const cached = await readAgentCache(cacheKey);
+    if (cached) {
+      setPackResult(cached as AgentPackResult);
+      return;
+    }
+    packMutation.mutate(
+      { situation, situationNote: situationNote.trim() || undefined, lang: outLang, personalWords },
+      {
+        onSuccess: job => packJob.start(job),
+        onError: error => setAgentError(error.message || t("aiUnavailable")),
+      }
+    );
+  };
+
+  const findShortcuts = async () => {
+    setAgentError(null);
+    setAgentSaved(null);
+    if (!settings.agentEnabled) {
+      setAgentError(t("turnOnAgent"));
+      return;
+    }
+    if (!agentStatus.data?.configured) {
+      setAgentError(t("agentNotConfigured"));
+      return;
+    }
+    const labels = new Map(allConcepts.map(c => [c.id, c.labels.en]));
+    const counts = new Map<string, number>();
+    for (const event of usage) {
+      const label = labels.get(event.conceptId);
+      if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const sequences = new Map<string, { labels: string[]; count: number }>();
+    for (let i = 1; i < usage.length; i++) {
+      const prev = usage[i - 1];
+      const current = usage[i];
+      if (current.at - prev.at > 60_000) continue;
+      const a = labels.get(prev.conceptId);
+      const b = labels.get(current.conceptId);
+      if (!a || !b || a === b) continue;
+      const key = `${a}→${b}`;
+      sequences.set(key, { labels: [a, b], count: (sequences.get(key)?.count ?? 0) + 1 });
+    }
+    const frequent = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([label, count]) => ({ label, count }));
+    const seqs = [...sequences.values()].filter(s => s.count > 1).sort((a, b) => b.count - a.count).slice(0, 12);
+    if (!frequent.length) {
+      setAgentError(t("shortcutsHelp"));
+      return;
+    }
+    shortcutMutation.mutate(
+      { lang: outLang, frequent, sequences: seqs },
+      {
+        onSuccess: job => shortcutJob.start(job),
+        onError: error => setAgentError(error.message || t("aiUnavailable")),
       }
     );
   };
@@ -217,6 +346,165 @@ export default function Settings() {
           onChange={event => updateSettings({ scanSpeedMs: Number(event.target.value) })}
           className="mt-2 w-full accent-[var(--primary)]"
         />
+      </Section>
+
+      <Section title={t("agent")} description={t("agentHelp")}>
+        <p className="mb-2 text-sm font-semibold" role="status">
+          {agentStatus.data?.configured
+            ? `${t("agentConnected")} · ${agentStatus.data.remaining} ${t("agentTasksLeft")}`
+            : t("agentNotConfigured")}
+        </p>
+        {agentStatus.data?.configured ? (
+          <p className="mb-2 text-xs text-muted-foreground">
+            {agentStatus.data.api} · {agentStatus.data.profile} · {agentStatus.data.usedToday}/{agentStatus.data.dailyLimit}
+          </p>
+        ) : null}
+        <Toggle label={t("allowAgent")} checked={settings.agentEnabled} onChange={value => updateSettings({ agentEnabled: value })} />
+        <Toggle
+          label={t("allowLearningShare")}
+          checked={settings.agentShareLearning}
+          onChange={value => updateSettings({ agentShareLearning: value })}
+        />
+        <p className="text-xs text-muted-foreground">{t("learningShareHelp")}</p>
+        {agentError ? (
+          <p className="mt-2 rounded-lg border border-border bg-card p-2 text-sm" role="alert">
+            {agentError}
+          </p>
+        ) : null}
+        {agentSaved ? (
+          <p className="mt-2 text-sm font-semibold" role="status">
+            {agentSaved}
+          </p>
+        ) : null}
+      </Section>
+
+      <Section title={t("situationPacks")} description={t("situationPacksHelp")}>
+        <ChoiceRow
+          label={t("situationPacks")}
+          value={situation}
+          options={SITUATIONS.map(s => ({ value: s.id, label: s.label }))}
+          onChange={value => {
+            setSituation(value);
+            setPackResult(null);
+          }}
+        />
+        <p className="mb-2 text-xs text-muted-foreground">{SITUATIONS.find(s => s.id === situation)?.hint}</p>
+        <label htmlFor="situation-note" className="text-sm font-semibold">
+          {t("somethingElse")}
+        </label>
+        <input
+          id="situation-note"
+          value={situationNote}
+          onChange={event => setSituationNote(event.target.value)}
+          maxLength={160}
+          className="mt-1 mb-2 w-full rounded-xl border border-input bg-card p-3"
+        />
+        <button
+          type="button"
+          data-scan
+          className="btn btn-primary"
+          onClick={() => void makePack()}
+          disabled={packJob.busy || packMutation.isPending || !settings.agentEnabled}
+        >
+          <Sparkles className="h-5 w-5" aria-hidden="true" />
+          {t("makePack")}
+        </button>
+        <div className="mt-2">
+          <AgentStatus job={packJob.job} pollError={packJob.pollError} onCancel={() => void packJob.stop()} />
+        </div>
+        {packResult ? (
+          <div className="mt-2">
+            <PackPreview
+              pack={packResult}
+              situation={situation}
+              lang={outLang}
+              onSave={async pack => {
+                await addPack(pack);
+                setPackResult(null);
+                packJob.reset();
+                setAgentSaved(t("savedPacks"));
+              }}
+              onDiscard={() => {
+                setPackResult(null);
+                packJob.reset();
+              }}
+            />
+          </div>
+        ) : null}
+        <h3 className="mt-3 text-sm font-bold uppercase tracking-wide text-muted-foreground">{t("savedPacks")}</h3>
+        {packs.length ? (
+          <ul className="mt-1 grid gap-2">
+            {packs.map(pack => (
+              <li key={pack.id} className="flex items-center gap-2 rounded-xl border border-border p-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                  {pack.title} · {pack.groups.reduce((sum, g) => sum + g.phrases.length, 0)}
+                </span>
+                <button
+                  type="button"
+                  data-scan
+                  className="btn btn-ghost"
+                  aria-label={`${t("deleteWord")}: ${pack.title}`}
+                  onClick={() => void removePack(pack.id)}
+                >
+                  <Trash2 className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-sm text-muted-foreground">{t("noPacks")}</p>
+        )}
+      </Section>
+
+      <Section title={t("shortcuts")} description={t("shortcutsHelp")}>
+        <button
+          type="button"
+          data-scan
+          className="btn btn-primary"
+          onClick={() => void findShortcuts()}
+          disabled={shortcutJob.busy || shortcutMutation.isPending || !settings.agentEnabled}
+        >
+          <Sparkles className="h-5 w-5" aria-hidden="true" />
+          {t("findShortcuts")}
+        </button>
+        <div className="mt-2">
+          <AgentStatus job={shortcutJob.job} pollError={shortcutJob.pollError} onCancel={() => void shortcutJob.stop()} />
+        </div>
+        {shortcutResult ? (
+          <div className="mt-2">
+            <ShortcutPreview
+              result={shortcutResult}
+              onAdd={async shortcut => {
+                await addShortcut(shortcut);
+                setAgentSaved(t("savedShortcuts"));
+              }}
+              onDiscard={() => {
+                setShortcutResult(null);
+                shortcutJob.reset();
+              }}
+            />
+          </div>
+        ) : null}
+        <h3 className="mt-3 text-sm font-bold uppercase tracking-wide text-muted-foreground">{t("savedShortcuts")}</h3>
+        {shortcuts.length ? (
+          <ul className="mt-1 grid gap-2">
+            {shortcuts.map(shortcut => (
+              <li key={shortcut.id} className="flex items-center gap-2 rounded-xl border border-border p-2">
+                <ConceptIcon icon={shortcut.icon} className="h-5 w-5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{shortcut.label[lang]}</span>
+                <button
+                  type="button"
+                  data-scan
+                  className="btn btn-ghost"
+                  aria-label={`${t("deleteWord")}: ${shortcut.label[lang]}`}
+                  onClick={() => void removeShortcut(shortcut.id)}
+                >
+                  <Trash2 className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </Section>
 
       <Section title={t("myWords")} description={t("customWordHelp")}>

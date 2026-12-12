@@ -32,6 +32,10 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 | Consent-based multi-turn conversation | **Implemented and tested with typed turns** | Turn history retained; answers change with context; repair and refusal options on every turn |
 | Partner language detection | **Implemented** | Stored per conversation turn; not evaluated for accuracy |
 | Preview before AI-generated speech | **Implemented and tested** | “Check the message” card with Say it / Discard; no automatic announcement |
+| Manus agent: personal lesson (Learn) | **Implemented; mocked lifecycle tests pass; live task not yet demonstrated** | Requires `MANUS_AGENT_API_KEY`; see `docs/manus-agent.md` and the testing report |
+| Manus agent: situation packs (hospital, shopping, restaurant, travel, classroom, social) | **Implemented; mocked lifecycle tests pass; live task not yet demonstrated** | Editable preview, per-phrase approval, saved locally for offline use |
+| Manus agent: phrase shortcuts from your own boards | **Implemented; mocked lifecycle tests pass; live task not yet demonstrated** | One-tap approval; the core board is never rearranged |
+| Agent task lifecycle (polling, cancellation, daily cap, cache) | **Implemented and unit-tested against the documented API** | 4 runner tests with mocked API; real-key behaviour pending |
 | Personal gesture recognition (MediaPipe) | **Planned — not implemented** | Deliberately deferred; see the testing report for why |
 | SHOW camera / photo recognition | **Implemented and tested** | Pug photo → “dog”, “shirt”, 5 candidate messages |
 | Save recognised word to the board | **Implemented and tested** | Appeared under “My words” and in Settings |
@@ -59,6 +63,8 @@ pnpm install
 cp .env.example .env      # fill in MANUS_API_URL / MANUS_API_KEY (see below)
 pnpm dev                  # http://localhost:3000
 ```
+
+To enable the optional agent workflows, also set `MANUS_AGENT_API_KEY` (a Manus API v2 key, separate from the proxy key) and see [`docs/manus-agent.md`](docs/manus-agent.md).
 
 AI vision, AI language help, recorded speech and server-side transcription go through the Manus platform proxy. Without `MANUS_API_URL` and `MANUS_API_KEY` the board, sentences, saved words, lessons and device-voice speech still work; the AI features report that they are unavailable instead of pretending.
 
@@ -111,6 +117,7 @@ More detail: [`architecture.md`](architecture.md); requirements and status: [`re
 
 | Document | What it covers |
 |---|---|
+| [`docs/manus-agent.md`](docs/manus-agent.md) | Manus API v2 agent tasks: endpoints, lifecycle, privacy, limits and costs |
 | [`docs/ai-integration.md`](docs/ai-integration.md) | Every model call, its prompt contract, fallbacks and limits |
 | [`docs/privacy-accessibility.md`](docs/privacy-accessibility.md) | Data flow, retention, accessibility features and known gaps |
 | [`docs/testing-report.md`](docs/testing-report.md) | Automated tests and browser sessions actually performed |
