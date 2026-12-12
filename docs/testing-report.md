@@ -369,6 +369,7 @@ The detailed issue-by-issue report is `docs/qa-audit.md`. This section records t
 | Gestures | Real open-palm image through Chromium fake camera produced 6 spaced samples, recognised the pose, offered confirmation and persisted after reload; camera denial showed a visible alert; Studio with zero/one gesture shows “Record at least two gestures…” |
 | Keyboard | Tab reached graph nodes; Enter opened the “Meal” detail |
 | Offline | Production server stopped: `/speak` and `/studio` loaded, and the board composed a message offline |
+| Spoken prompt | Instrumented media playback on `/speak`: **1 prompt in 8 seconds** after stabilizing the translation function; the previous unstable identity caused repeated prompts |
 
 ### Limitations updated
 

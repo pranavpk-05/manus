@@ -487,11 +487,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const dueProgress = useMemo(() => progress.filter(p => p.dueAt <= Date.now()).sort((a, b) => a.dueAt - b.dueAt), [progress]);
 
+  // Keep the translator identity stable unless the interface language changes.
+  // Effects that use `t` (such as the spoken board prompt) must not restart on
+  // every unrelated state update, or they repeatedly speak the prompt.
+  const t = useCallback((key: string) => translate(key, settings.interfaceLang), [settings.interfaceLang]);
+
   const value: AppStateValue = {
     settings,
     updateSettings,
     resetSettings,
-    t: (key: string) => translate(key, settings.interfaceLang),
+    t,
     lang: settings.interfaceLang,
     outLang: settings.outputLang,
     partnerLang: settings.partnerLang,
