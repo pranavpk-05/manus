@@ -9,9 +9,14 @@ Ordered by what would most improve the product for real users, not by what is ea
 | 1 | **Formative user study** — five people who use AAC daily, think-aloud on SPEAK and the confirmation overlay | Nothing else is worth polishing until real users have broken it; see `docs/evaluation.md` |
 | 2 | **Assistive-technology audit** — VoiceOver, TalkBack, NVDA, one switch device, one eye-gaze-compatible setup | The accessibility work is designed but unverified |
 | 3 | **Clinician review of Malayalam and Hindi output** — a native-speaking SLT corrects sentence templates and lesson reading level | Templated grammar is the weakest part of the multilingual story |
-| 4 | **Finish testing the untested paths** — real camera capture, real microphone capture, PDF and pasted-text lessons, offline mode with the network actually cut | These are implemented but were not exercised end to end |
+| 4 | **Finish testing the untested paths** — real camera capture, real microphone capture, PDF and pasted-text lessons, offline mode with the radio off (the service worker was verified with the server stopped, not with DNS/radio failure) | These are implemented but were not exercised end to end |
 | 5 | **Recognition benchmark** — 100 images across the board's categories, top-1 and top-3 accuracy, false-confidence rate, published | “Real AI” needs a number attached to it |
 | 6 | **Edit anything** — caregivers can edit a lesson, a word's label and its grammar forms, not only delete them | Correction is how a caregiver makes the board truly personal |
+
+Two findings from the final audit belong before the rest:
+
+- **A working Manus API key and one measured task.** The three agent workflows are implemented and unit-tested, but no live task has ever run: the only key in the environment is rejected with 401. Until a key is supplied, phrase shortcuts (the feature meant to close the selection-count gap against phrase boards) cannot be demonstrated, and runtime credit cost cannot be reported.
+- **Scene localisation that fails gracefully by default.** On one ordinary living-room photo the localiser returned no objects; the manual hotspot path worked but only after a dead end. When the model returns no usable boxes, the UI should open manual placement immediately, and the localiser should be tested on at least twenty rooms before it is described as reliable.
 
 ## Soon (3–9 months): make it dependable
 
