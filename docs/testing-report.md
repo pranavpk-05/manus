@@ -399,7 +399,7 @@ The reported symptom was `/learn` remaining on “Making your lesson…” after
 | First “Colours around us” click | Lesson rendered in **7.7 s**; no console errors |
 | Second identical click | **0.006 s** from the server cache |
 | Full lesson | Stepped through 3 sections and the example, answered 2 activities with visible explanations, reached “Lesson finished” |
-| Vocabulary transfer | “Save these words” changed to “Saved to your words”; Red, Blue, Green and Yellow were saved |
+| Vocabulary save | “Save these words” changed to “Saved to your words”; the four chips were Red, Blue, Green and Yellow. These colours are also core board concepts, so this confirms the save state rather than a new My-words entry. |
 | Text lesson | **6.7 s**, 3 sections, 3 activities |
 | Object lesson | **7.7 s**, 3 sections, 2 activities |
 | Page-image lesson | **6.3 s**, read the generated textbook page and returned 3 sections |
