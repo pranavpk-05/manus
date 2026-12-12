@@ -16,12 +16,13 @@ const SAMPLES_PER_GESTURE = 6;
  * are rejected. Nothing is spoken until the person confirms the match.
  */
 export function GesturePanel() {
-  const { t, lang, announce, gestureProfile, saveGestures, settings } = useApp();
+  const { t, lang, outLang, allConcepts, announce, gestureProfile, saveGestures, settings, logInteraction } = useApp();
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [name, setName] = useState("");
   const [phrase, setPhrase] = useState("");
+  const [conceptId, setConceptId] = useState("");
   const [recording, setRecording] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
   const [candidate, setCandidate] = useState<GestureMatch | null>(null);
@@ -167,11 +168,13 @@ export function GesturePanel() {
   };
 
   const addGesture = async () => {
-    if (!name.trim() || !phrase.trim()) return;
+    if (!name.trim() || (!phrase.trim() && !conceptId)) return;
+    const linked = allConcepts.find(item => item.id === conceptId);
     const gesture: GestureDefinition = {
       id: `gesture-${Date.now().toString(36)}`,
       name: name.trim(),
-      phrase: phrase.trim(),
+      conceptId: linked?.id,
+      phrase: phrase.trim() || linked?.labels.en || "",
       samples: [],
     };
     const profile = profileRef.current;
@@ -183,6 +186,7 @@ export function GesturePanel() {
     await saveGestures(next);
     setName("");
     setPhrase("");
+    setConceptId("");
     await startRecording(gesture);
   };
 
@@ -198,7 +202,10 @@ export function GesturePanel() {
 
   const confirm = () => {
     if (!candidate) return;
-    announce(candidate.phrase);
+    const linked = meaningFor(candidate.gestureId);
+    const spoken = linked ? linked.labels[outLang] : candidate.phrase;
+    announce(spoken);
+    logInteraction("gesture-confirm", `${candidate.name} → ${spoken}`);
     cooldownRef.current = Date.now() + 2500;
     historyRef.current = [];
     setCandidate(null);
@@ -211,6 +218,12 @@ export function GesturePanel() {
   };
 
   const trained = (gestureProfile?.gestures ?? []).filter(gesture => gesture.samples.length > 0);
+
+  const meaningFor = (gestureId: string) => {
+    const gesture = gestureProfile?.gestures.find(item => item.id === gestureId);
+    if (!gesture) return null;
+    return allConcepts.find(item => item.id === gesture.conceptId) ?? null;
+  };
 
   return (
     <section className="panel mb-3 p-4" aria-label={t("gestures")}>
@@ -242,7 +255,10 @@ export function GesturePanel() {
               <p className="text-sm text-muted-foreground">{t("gestureRecognised")}</p>
               <p className="text-xl font-extrabold">{candidate.name}</p>
               <p className="mt-1 text-sm">
-                {t("willSay")}: <span className="font-semibold" lang={settings.outputLang}>{candidate.phrase}</span>
+                {t("willSay")}:{" "}
+                <span className="font-semibold" lang={settings.outputLang}>
+                  {meaningFor(candidate.gestureId)?.labels[outLang] ?? candidate.phrase}
+                </span>
               </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <button type="button" data-scan className="btn btn-primary" onClick={confirm}>
@@ -274,7 +290,7 @@ export function GesturePanel() {
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{gesture.name}</p>
               <p className="truncate text-sm text-muted-foreground">
-                {gesture.phrase} · {gesture.samples.length} {t("samples")}
+                {allConcepts.find(item => item.id === gesture.conceptId)?.labels[lang] ?? gesture.phrase} · {gesture.samples.length} {t("samples")}
               </p>
             </div>
             <button type="button" data-scan className="btn" onClick={() => void startRecording(gesture)}>
@@ -291,6 +307,29 @@ export function GesturePanel() {
       <details className="mt-3" open={!(gestureProfile?.gestures.length)}>
         <summary className="cursor-pointer text-sm font-bold">{t("addGesture")}</summary>
         <div className="mt-2 grid gap-2">
+          <label className="text-sm font-semibold">
+            {t("gestureBoardMeaning")}
+            <select
+              value={conceptId}
+              onChange={event => {
+                const id = event.target.value;
+                setConceptId(id);
+                const linked = allConcepts.find(item => item.id === id);
+                if (linked) {
+                  setName(linked.labels[lang]);
+                  setPhrase(linked.labels.en);
+                }
+              }}
+              className="mt-1 w-full rounded-xl border border-input bg-card px-3 py-2"
+            >
+              <option value="">{t("gestureOwnPhrase")}</option>
+              {allConcepts.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.labels[lang]}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="text-sm font-semibold">
             {t("gestureName")}
             <input

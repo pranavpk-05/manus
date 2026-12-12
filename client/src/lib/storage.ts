@@ -1,7 +1,9 @@
 import type {
+  Association,
   Concept,
   ConceptProgress,
   GestureProfile,
+  InteractionEvent,
   LessonResultRecord,
   Passport,
   PhraseShortcut,
@@ -16,7 +18,7 @@ import type {
 import { DEFAULT_PASSPORT, DEFAULT_SETTINGS } from "./types";
 
 const DB_NAME = "express";
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 type StoreName =
   | "settings"
@@ -32,7 +34,9 @@ type StoreName =
   | "routines"
   | "rehearsal"
   | "passport"
-  | "gestures";
+  | "gestures"
+  | "associations"
+  | "events";
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -60,6 +64,8 @@ function openDb(): Promise<IDBDatabase | null> {
       if (!db.objectStoreNames.contains("rehearsal")) db.createObjectStore("rehearsal", { keyPath: "id" });
       if (!db.objectStoreNames.contains("passport")) db.createObjectStore("passport");
       if (!db.objectStoreNames.contains("gestures")) db.createObjectStore("gestures");
+      if (!db.objectStoreNames.contains("associations")) db.createObjectStore("associations", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("events")) db.createObjectStore("events", { keyPath: "id" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
@@ -98,6 +104,8 @@ const memory = {
   rehearsal: new Map<string, RehearsalPreference>(),
   passport: null as Passport | null,
   gestures: null as GestureProfile | null,
+  associations: new Map<string, Association>(),
+  events: new Map<string, InteractionEvent>(),
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -299,6 +307,64 @@ export async function readAgentCache(key: string, maxAgeMs = 24 * 60 * 60_000): 
   return found.value;
 }
 
+/* --------------------- Personal communication graph --------------------- */
+
+export async function loadAssociations(): Promise<Association[]> {
+  const all = await run<Association[]>("associations", "readonly", s => s.getAll());
+  return all ?? Array.from(memory.associations.values());
+}
+
+export async function recordAssociation(context: Association["context"], conceptId: string, accepted: boolean): Promise<Association> {
+  const id = `${context}:${conceptId}`;
+  const existing = (await run<Association | undefined>("associations", "readonly", s => s.get(id))) ?? memory.associations.get(id);
+  const next: Association = {
+    id,
+    context,
+    conceptId,
+    count: (existing?.count ?? 0) + 1,
+    accepted: (existing?.accepted ?? 0) + (accepted ? 1 : 0),
+    lastAt: Date.now(),
+  };
+  memory.associations.set(id, next);
+  await run("associations", "readwrite", s => s.put(next));
+  return next;
+}
+
+export async function deleteAssociation(id: string): Promise<void> {
+  memory.associations.delete(id);
+  await run("associations", "readwrite", s => s.delete(id));
+}
+
+export async function loadEvents(): Promise<InteractionEvent[]> {
+  const all = await run<InteractionEvent[]>("events", "readonly", s => s.getAll());
+  const list = all ?? Array.from(memory.events.values());
+  return list.sort((a, b) => b.at - a.at);
+}
+
+/** Append to the local replay log, keeping the newest 300 events. */
+export async function logEvent(event: Omit<InteractionEvent, "id" | "at"> & { at?: number }): Promise<InteractionEvent> {
+  const entry: InteractionEvent = {
+    ...event,
+    id: crypto.randomUUID(),
+    at: event.at ?? Date.now(),
+  };
+  memory.events.set(entry.id, entry);
+  await run("events", "readwrite", s => s.put(entry));
+  if (memory.events.size > 300) {
+    const oldest = [...memory.events.values()].sort((a, b) => a.at - b.at).slice(0, memory.events.size - 300);
+    for (const item of oldest) {
+      memory.events.delete(item.id);
+      await run("events", "readwrite", s => s.delete(item.id));
+    }
+  }
+  return entry;
+}
+
+export async function clearEvents(): Promise<void> {
+  memory.events.clear();
+  await run("events", "readwrite", s => s.clear());
+}
+
 export async function clearAllData(): Promise<void> {
   memory.concepts.clear();
   memory.lessons.clear();
@@ -313,6 +379,8 @@ export async function clearAllData(): Promise<void> {
   memory.rehearsal.clear();
   memory.passport = null;
   memory.gestures = null;
+  memory.associations.clear();
+  memory.events.clear();
   memory.settings = null;
   for (const store of [
     "settings",
@@ -329,6 +397,8 @@ export async function clearAllData(): Promise<void> {
     "rehearsal",
     "passport",
     "gestures",
+    "associations",
+    "events",
   ] as StoreName[]) {
     await run(store, "readwrite", s => s.clear());
   }
@@ -336,7 +406,7 @@ export async function clearAllData(): Promise<void> {
 
 export interface ExportBundle {
   app: "EXPRESS";
-  version: 4;
+  version: 5;
   exportedAt: string;
   settings: Settings;
   concepts: Concept[];
@@ -350,12 +420,13 @@ export interface ExportBundle {
   rehearsal: RehearsalPreference[];
   passport: Passport;
   gestureProfile: GestureProfile | null;
+  associations: Association[];
 }
 
 export async function exportData(settings: Settings): Promise<ExportBundle> {
   return {
     app: "EXPRESS",
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     settings,
     concepts: await loadConcepts(),
@@ -369,5 +440,6 @@ export async function exportData(settings: Settings): Promise<ExportBundle> {
     rehearsal: await loadRehearsalPrefs(),
     passport: await loadPassport(),
     gestureProfile: await loadGestureProfile(),
+    associations: await loadAssociations(),
   };
 }

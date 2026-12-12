@@ -1,6 +1,8 @@
 # EXPRESS
 
-**Communicate. Understand. Learn.**
+**Adaptive Intelligence for Human Expression**
+
+*Manus Fellow Event | Water Metro Edition — TechX CogniCraft 2026 · Track 01 Software · Theme Intelligence × Humanity*
 
 EXPRESS is an assistive communication and learning PWA for adults with speech and language difficulties — after a stroke, with cerebral palsy, with autism and complex communication needs, or living with a progressive condition. It brings four modules into one loop:
 
@@ -13,7 +15,19 @@ EXPRESS is an assistive communication and learning PWA for adults with speech an
 
 Everything is in English, Malayalam and Hindi, chosen independently for the screen and for speech.
 
-![EXPRESS home screen](docs/images/home.png)
+### Three capabilities, one loop
+
+| Capability | What it means in the product |
+|---|---|
+| **EXPRESS** | Build and speak a message from pictures, a photo scene, an approved phrase pack or a personal gesture. Context-aware suggestions put the likely words first and say why they are there. |
+| **UNDERSTAND** | Turn a partner's long or complex message into a short summary, numbered steps and the conditions that must be kept — negation, time, quantities and safety warnings included — then answer with simple choices. |
+| **GROW** | A local Personal Language Engine and Personal Communication Graph learn which words this person actually uses, in which situation, from their own confirmed choices. Gestures are trained on the device; the optional Intelligence Studio shows the graph, tests recognition on held-out samples and replays measured interactions. |
+
+The core promise is deliberately narrow: **the person stays in charge of meaning.** EXPRESS suggests, asks and confirms; it never invents what someone meant, never infers intelligence from response speed, and never needs an account or a connection for essential communication.
+
+![EXPRESS home screen](docs/images/home-hackathon.png)
+
+![Intelligence Studio](docs/images/studio.png)
 
 | SPEAK | SHOW | RESPOND | LEARN |
 |---|---|---|---|
@@ -40,6 +54,14 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 | Daily routines | **Implemented and tested** | 5 built-in guides in English, Malayalam and Hindi; edit steps, add personal photos, reorder; player with Back/Next/Skip/Repeat and speech; finish summary; stored offline (IndexedDB `routines`) |
 | Communication passport | **Implemented and tested** | Self-filled name, languages, interaction and assistance preferences, contact; full-screen card, print button and print stylesheet; a field allow-list strips anything else, and no diagnosis field exists |
 | Personal gesture recognition (MediaPipe) | **Experimental — classifier unit-tested, real hand detection verified on a photo, live camera untested** | MediaPipe wasm (14.7 MB) and `hand_landmarker.task` (7.8 MB) load from `/mediapipe` and `/models`; a real hand photo returns 1 hand and 42 normalised features, a non-hand image returns 0; synthetic classifier tests reject unrelated shapes; no camera was available in the sandbox, so capture, calibration and recognition on a live video stream were not exercised |
+| Context-aware recommendations | **Implemented and tested** | Six contexts (meal, hospital, classroom, travel, home, with people); each suggestion carries a factual reason (“Common need here”, “You chose this here before”); accepting one is stored as a confirmed association; hide/show control; deterministic ranking in `graph.ts` with 10 unit tests |
+| Personal Communication Graph | **Implemented and tested** | IndexedDB v6 `associations` stores confirmed context→concept counts; the optional `/studio` explorer renders contexts, concepts, packs, gestures and preferences as an SVG graph with filters, zoom, keyboard-operable nodes, link deletion and no hidden inference |
+| Communication Repair Agent | **Implemented and tested** | Incomplete messages trigger structured choices instead of guessing: “I want …” → food/drink; “Where …?” → place; “Go” → destination; “Why?” → reason; “Say as it is” dismisses the prompt; repair choices are logged |
+| Bidirectional understanding | **Implemented and tested** | `ai.simplify` returns a summary, ordered steps and preserved conditions; verified on a school-morning instruction with a time limit, a negation and a nurse condition — all three survived; original text always available; offline failure keeps the original message |
+| Adaptive routine help | **Implemented and tested** | “I cannot find what I need” offers repeat, ask someone (speaks a help phrase) or leave for later; skipped steps are listed on the finish screen with a direct return; no automatic decision |
+| Communication Replay Lab | **Implemented and tested** | Bounded local event log (300 actions) records selections, accepted suggestions, repairs, say actions and measured durations; Studio shows average/maximum times and clears on request; no audio or images are stored |
+| Intelligence Studio | **Implemented and tested** | `/studio` linked from Settings, not the home screen; graph explorer, leave-one-out personal gesture test, novel-shape rejection test, replay timeline, and an explicit “what this does not claim” section; axe WCAG A/AA scan: 0 violations |
+| Homepage identity | **Implemented and tested** | “Technology that learns your language.” with Express / Understand / Grow cards above the unchanged four modules; mobile 375 px, tablet and desktop layouts checked with no horizontal overflow |
 | Response choices in the screen language, speech in the spoken language | **Implemented and tested** | Malayalam screen with English speech: choices and previews render in Malayalam, the preview shows “Will say: I want tea.” |
 | Scanning reaches the header and QuickBar | **Implemented and tested** | Header Back/Home/Language/Settings and the Help/Yes/No/Stop bar are in the scan order; with the passport card open, only its Print and Close controls are highlighted |
 | One answer per learning activity | **Implemented and tested** | Three rapid taps on the correct tile counted once; a lesson with one deliberate wrong answer stored 2 of 3 |
@@ -58,6 +80,22 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 | Accounts, sync, clinician tools, eye gaze | **Planned** | See `docs/roadmap.md` |
 
 **Not claimed:** EXPRESS has not been clinically evaluated, has not been tested with screen readers or real switch hardware, and makes no therapeutic claims. See `docs/evaluation.md` and the audit section of `docs/testing-report.md`.
+
+### Measured this round
+
+These are automated technical measurements, not user studies. Full method and raw data: `docs/evaluation.md`.
+
+| Measurement | Result | How it was measured |
+|---|---|---|
+| Personal gesture recognition, held-out accuracy | **15 / 22 (68.2%)** | 22 hand shapes extracted by MediaPipe from public photos of four gestures; each sample tested against the other 21 with the app's own `normalizeHand` and nearest-neighbour classifier. No misclassifications: all 7 errors were safe rejections. This is a cross-photo benchmark, not the person's own calibration. |
+| Novel gesture rejection | **19 / 22 (86.4%)** | Each gesture hidden entirely from the profile, then its samples presented; a safe recogniser should reject all of them. |
+| Classifier latency | **0.008 ms mean** over 1,000 runs (22-sample profile) | `performance.now()` in Node; excludes camera and MediaPipe inference. |
+| Context recommendations vs plain board | **18 actions baseline vs 19 with context** for a three-message hospital visit | Scripted browser clicks including Say it and Clear. Recommendations did **not** reduce taps in this scenario; their measured benefit is surfacing 8 relevant choices without a category search, at the cost of one context tap. |
+| Static-board comparison (earlier round) | “I want water” 5 selections / 1.10 s vs 3 / 0.60 s on a 24-word static board | Automated, 200 ms pacing; excludes visual search and fatigue. |
+| Accessibility | **0 axe WCAG 2.1 A/AA violations** on `/`, `/speak`, `/respond`, `/studio` | axe-core in headless Chromium at 1280 px; graph nodes additionally verified focusable and operable with Enter. |
+| Responsive layout | No horizontal overflow at 375, 768 and 1280 px on `/`, `/speak`, `/respond`, `/studio` | Headless Chromium full-page captures and `scrollWidth` check. |
+
+**Honest gap:** live camera capture, microphone paths and a real Manus agent task could not be exercised in this sandbox. The gesture numbers above use real hand photographs, not a live person, and the agent workflows still require `MANUS_AGENT_API_KEY`.
 
 ---
 

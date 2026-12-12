@@ -6,9 +6,10 @@ import { GesturePanel } from "../components/GesturePanel";
 import { MessagePreview } from "../components/MessagePreview";
 import { ConceptTile, OptionTile } from "../components/Tiles";
 import { CATEGORY_ORDER } from "../lib/concepts";
+import { detectAmbiguity, recommendForContext } from "../lib/graph";
 import { buildSentence, optionText } from "../lib/sentence";
 import { trpc } from "../lib/trpc";
-import type { Concept, ConceptCategory, Labels, MessageOption } from "../lib/types";
+import { CONTEXTS, type CommunicationContext, type Concept, type ConceptCategory, type Labels, type MessageOption } from "../lib/types";
 import { useApp } from "../state/AppState";
 
 type BoardTab = ConceptCategory | "packs" | "shortcuts" | "gestures";
@@ -20,9 +21,41 @@ const CLARIFY_QUESTIONS: Record<string, [string, string, string]> = {
   go: ["Where do you want to go?", "എവിടെ പോകണം?", "कहाँ जाना है?"],
 };
 
+const REASON_KEYS: Record<string, string> = {
+  "Common need here": "recCommon",
+  "You often choose this here": "recOften",
+  "You chose this here before": "recBefore",
+  "Used recently": "recRecent",
+  "Ready to practise": "recDue",
+  "You have practised this": "recPractised",
+};
+
+function reasonText(reason: string, t: (key: string) => string): string {
+  return REASON_KEYS[reason] ? t(REASON_KEYS[reason]) : reason;
+}
+
 export default function Speak() {
-  const { settings, allConcepts, frequentConcepts, t, lang, outLang, announce, recordUsage, speakText, packs, shortcuts } = useApp();
+  const {
+    settings,
+    allConcepts,
+    frequentConcepts,
+    t,
+    lang,
+    outLang,
+    announce,
+    recordUsage,
+    speakText,
+    packs,
+    shortcuts,
+    associations,
+    usage,
+    progress,
+    logInteraction,
+  } = useApp();
   const [category, setCategory] = useState<BoardTab>("core");
+  const [context, setContext] = useState<CommunicationContext | null>(null);
+  const [suggestionsOff, setSuggestionsOff] = useState(false);
+  const [repairDismissed, setRepairDismissed] = useState<string | null>(null);
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [tokens, setTokens] = useState<Concept[]>([]);
   const [clarify, setClarify] = useState<Concept | null>(null);
@@ -57,6 +90,28 @@ export default function Speak() {
   }, [allConcepts, category]);
 
   const selectedPack = packs.find(p => p.id === selectedPackId) ?? packs[0] ?? null;
+  const startedAt = useRef<number | null>(null);
+
+  const recommendations = useMemo(() => {
+    if (!context) return [];
+    return recommendForContext(
+      context,
+      allConcepts,
+      associations,
+      usage,
+      progress,
+      { exclude: tokens.map(token => token.id), limit: 8 }
+    );
+  }, [context, allConcepts, associations, usage, progress, tokens]);
+
+  const repair = useMemo(() => {
+    if (!tokens.length || override) return null;
+    const found = detectAmbiguity(tokens);
+    if (!found) return null;
+    const signature = tokens.map(token => token.id).join("+");
+    if (repairDismissed === signature) return null;
+    return { ...found, signature };
+  }, [tokens, override, repairDismissed]);
 
   /** A pack phrase is a complete utterance, stored as a fixed-label concept. */
   const addPhrase = (labels: Labels, icon: string, id: string) => {
@@ -74,6 +129,8 @@ export default function Speak() {
     setOverride(labels[outLang]);
     setOptions(null);
     setTokens([concept]);
+    startedAt.current = startedAt.current ?? Date.now();
+    logInteraction("select", labels.en, { context: context ?? undefined });
     if (settings.audioGuidance) void speakText(labels[outLang]);
   };
 
@@ -83,12 +140,16 @@ export default function Speak() {
     return () => window.clearTimeout(timer);
   }, [settings.audioGuidance, speakText, t]);
 
-  const addConcept = (concept: Concept) => {
+  const addConcept = (concept: Concept, acceptedFromSuggestion = false) => {
     suggestSeq.current += 1;
     setOverride(null);
     setOptions(null);
     setTokens(prev => [...prev, concept]);
-    recordUsage(concept.id);
+    startedAt.current = startedAt.current ?? Date.now();
+    recordUsage(concept.id, { context: context ?? undefined, accepted: acceptedFromSuggestion });
+    logInteraction(acceptedFromSuggestion ? "recommendation-accepted" : "select", concept.labels.en, {
+      context: context ?? undefined,
+    });
     if (concept.clarifications?.length) setClarify(concept);
     if (settings.audioGuidance) void speakText(concept.labels[outLang]);
   };
@@ -109,11 +170,31 @@ export default function Speak() {
 
   const clear = () => {
     suggestSeq.current += 1;
+    startedAt.current = null;
     setTokens([]);
     setClarify(null);
     setOptions(null);
     setOverride(null);
     setAiError(null);
+  };
+
+  const chooseContext = (next: CommunicationContext) => {
+    const value = context === next ? null : next;
+    setContext(value);
+    setRepairDismissed(null);
+    if (value) {
+      // Store a stable identifier rather than the current interface language,
+      // so the replay log does not mix languages when the person switches.
+      logInteraction("recommendation", `Context: ${value}`, { context: value });
+    }
+  };
+
+  const sayMessage = () => {
+    if (!previewText) return;
+    const duration = startedAt.current ? Date.now() - startedAt.current : undefined;
+    logInteraction("say", previewText, { context: context ?? undefined, durationMs: duration });
+    startedAt.current = null;
+    announce(previewText);
   };
 
   const askForMore = () => {
@@ -176,7 +257,7 @@ export default function Speak() {
             type="button"
             data-scan
             className="btn btn-primary"
-            onClick={() => previewText && announce(previewText)}
+            onClick={sayMessage}
             disabled={!previewText}
           >
             <Volume2 className="h-5 w-5" aria-hidden="true" />
@@ -187,6 +268,87 @@ export default function Speak() {
           <p className="mt-2 text-sm text-muted-foreground">{t("sentenceHint")}</p>
         ) : null}
       </section>
+
+      <section className="mb-3" aria-label={t("whereAreYou")}>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <h2 className="px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("whereAreYou")}</h2>
+          {context ? (
+            <button type="button" data-scan className="btn btn-ghost px-2 py-1 text-xs" onClick={() => setSuggestionsOff(value => !value)}>
+              {suggestionsOff ? t("showSuggestions") : t("turnOffSuggestions")}
+            </button>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {CONTEXTS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              data-scan
+              aria-pressed={context === item.id}
+              onClick={() => chooseContext(item.id)}
+              className={`btn shrink-0 px-3 text-sm ${context === item.id ? "btn-primary" : ""}`}
+            >
+              {t(item.key)}
+            </button>
+          ))}
+        </div>
+        {context && !suggestionsOff ? (
+          <div className="panel mt-2 p-3">
+            <h3 className="mb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("forThisMoment")}</h3>
+            {recommendations.length ? (
+              <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))" }}>
+                {recommendations.map(item => (
+                  <button
+                    key={item.concept.id}
+                    type="button"
+                    data-scan
+                    className="tile"
+                    aria-label={`${item.concept.labels[lang]}. ${reasonText(item.reason, t)}`}
+                    onClick={() => addConcept(item.concept, true)}
+                  >
+                    <ConceptIcon concept={item.concept} className="tile-icon" />
+                    {settings.showLabels ? <span className="tile-label">{item.concept.labels[lang]}</span> : null}
+                    <span className="line-clamp-2 text-xs font-medium leading-tight text-muted-foreground">
+                      {reasonText(item.reason, t)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">{t("customWordHelp")}</p>
+            )}
+          </div>
+        ) : null}
+      </section>
+
+      {repair && !clarify ? (
+        <section className="panel mb-3 border-primary/60 p-3" aria-label={t(repair.questionKey)}>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">{t(repair.questionKey)}</h2>
+            <button type="button" data-scan className="btn" onClick={() => setRepairDismissed(repair.signature)}>
+              {t("sayAsIs")}
+            </button>
+          </div>
+          <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>
+            {repair.options
+              .map(id => allConcepts.find(concept => concept.id === id))
+              .filter((concept): concept is Concept => Boolean(concept))
+              .map(concept => (
+                <ConceptTile
+                  key={concept.id}
+                  concept={concept}
+                  lang={lang}
+                  showLabels={settings.showLabels}
+                  onSelect={child => {
+                    addConcept(child);
+                    logInteraction("repair", `Repair → ${child.labels.en}`, { context: context ?? undefined });
+                    setRepairDismissed(null);
+                  }}
+                />
+              ))}
+          </div>
+        </section>
+      ) : null}
 
       {clarify ? (
         <section className="panel mb-3 border-primary/60 p-3" aria-label={question ? question[lang === "ml" ? 1 : lang === "hi" ? 2 : 0] : t("question")}>

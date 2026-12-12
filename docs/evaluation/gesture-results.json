@@ -1,0 +1,50 @@
+{
+  "samples": 22,
+  "counts": {
+    "fist": 7,
+    "open": 4,
+    "thumbs": 5,
+    "peace": 6
+  },
+  "leaveOneOut": {
+    "correct": 15,
+    "total": 22,
+    "accuracy": 0.682
+  },
+  "mistakes": [
+    "PCaRKbIIrsNT.jpg: expected fist, got unknown",
+    "fpvmUp8LWpOL.jpg: expected fist, got unknown",
+    "FA8fQoIiiBOF.jpg: expected fist, got unknown",
+    "i2NGtEp2Jv5o.jpg: expected open, got unknown",
+    "Zo3KRswFE19f.jpg: expected open, got unknown",
+    "OohNAj5evihK.jpg: expected thumbs, got unknown",
+    "myLIfOAQFyHI.png: expected peace, got unknown"
+  ],
+  "novelGestureRejection": {
+    "rejected": 19,
+    "total": 22,
+    "rate": 0.864,
+    "byGesture": {
+      "fist": {
+        "total": 7,
+        "rejected": 5
+      },
+      "open": {
+        "total": 4,
+        "rejected": 4
+      },
+      "thumbs": {
+        "total": 5,
+        "rejected": 5
+      },
+      "peace": {
+        "total": 6,
+        "rejected": 5
+      }
+    }
+  },
+  "classifierLatencyMs": {
+    "runs": 1000,
+    "mean": 0.008
+  }
+}

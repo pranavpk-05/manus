@@ -12,6 +12,7 @@ import {
   recognizeImage,
   respondTo,
   sceneFromImage,
+  simplifyMessage,
   suggestMessages,
   suggestRepair,
   translateConcept,
@@ -87,6 +88,15 @@ export const aiRouter = router({
       guard(ctx, "repair", 12);
       const result = await suggestRepair(input.sentMessage, input.partnerReply, input.lang as Lang);
       if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "Clarification ideas are unavailable right now." });
+      return result;
+    }),
+
+  simplify: publicProcedure
+    .input(z.object({ text: z.string().trim().min(8).max(1200), lang: LangSchema }))
+    .mutation(async ({ input, ctx }) => {
+      guard(ctx, "simplify", 12);
+      const result = await simplifyMessage(input.text, input.lang as Lang);
+      if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "I could not make this message simpler right now. You can still read the original." });
       return result;
     }),
 

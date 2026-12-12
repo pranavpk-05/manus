@@ -48,3 +48,45 @@ Cheaper, faster steps that should come first:
 ## Honest summary
 
 EXPRESS is a working prototype with real AI, real speech and a real sentence engine. It is ready for formative testing with users and clinicians. It is not ready for deployment as a medical or assistive device, and this document exists so that no one mistakes the first for the second.
+
+---
+
+# Hackathon round measurements (automated, not a user study)
+
+All numbers below are automated technical measurements. They do not change the "no user study" position above.
+
+## Personal gesture recognition on held-out real hand shapes
+
+**Method.** Twenty-two public photographs of four hand shapes were processed once with MediaPipe `HandLandmarker` (fist 7, open palm 4, thumbs up 5, peace 6). One open-palm photo was rejected by MediaPipe and excluded. Landmarks are stored in `docs/evaluation/hand-landmarks.json`; images are not redistributed. `scripts/gesture-benchmark.ts` uses the same `normalizeHand`, `thresholdFromSamples` and `classifyGesture` functions as the app. For each sample, the profile is every other sample and the threshold is recomputed, so each test is genuinely held out.
+
+**Results.** 15 / 22 correct first choice (**68.2%**), **0 wrong gestures**, 7 safe rejections. Novel-gesture rejection (hide one gesture, present all its samples): 19 / 22 (**86.4%**). Per gesture: fist 5/7, open palm 4/4, thumbs up 5/5, peace 5/6. Classifier latency: **0.008 ms** mean over 1,000 runs with a 22-sample profile.
+
+**Interpretation.** The classifier never confused gestures; every error was a rejection, the safer failure for assistive use. 68.2% is not good enough to claim reliable communication. This benchmark is harsher than personal use (different people and cameras) and weaker than real use (no video, motion, lighting change, occlusion or tremor). Gestures remain experimental and always require confirmation.
+
+## Context recommendations versus the plain board
+
+A scripted Chromium session composed three hospital-visit messages ("I need a doctor", "I want water", "Where is the toilet") with real DOM clicks and 180 ms pacing. Actions include tile/category selections, Say it and Clear.
+
+| Run | Actions | Scripted wall time |
+|---|---|---|
+| Plain board | 18 | 3.86 s |
+| With context recommendations | 19 | 4.15 s |
+
+**The recommendations did not reduce taps in this scenario.** They add one context selection; they save category navigation only when a suggested word is not already reachable from the current tab. The defensible benefit is recognition and search: eight likely hospital words appear in one place with a factual reason, instead of the person remembering which category holds "nurse" or "medicine". We report the null result rather than claim an efficiency gain we did not measure.
+
+The earlier static-board comparison still stands: "I want water" costs 5 selections / 1.10 s in EXPRESS versus 3 / 0.60 s on a 24-word static board and 1 / 0.20 s on a 12-phrase board; QuickBar Help already matches a phrase board.
+
+## Bidirectional understanding
+
+One real `ai.simplify` call on: "Before we leave for school, make sure you finish your breakfast and put everything you need into your school bag. Do not leave before 8 am, and only go if the nurse says it is safe." The reply returned a summary, four ordered steps and three preserved conditions, including the negation and the nurse condition; the original stayed available behind a toggle. Single functional check, not an accuracy benchmark.
+
+## Accessibility and responsiveness
+
+- axe-core WCAG 2.1 A/AA: **0 violations** on `/`, `/speak`, `/respond`, `/studio` at 1280 × 900.
+- Studio graph nodes are keyboard-operable (`role="button"`, `tabIndex=0`, accessible name, `aria-pressed`, Enter/Space, visible focus). A scripted Tab sequence reached "meal, Context" and Enter opened its detail.
+- No horizontal overflow at 375, 768 or 1280 px on the four routes. Malayalam and Hindi new UI rendered; the longest Malayalam recommendation reason wrapped inside its tile.
+- This is not testing with screen-reader users, switch hardware or people with cognitive disabilities.
+
+## Unverified in this round
+
+Live camera capture and calibration on a video stream; microphone capture on a real device; a live Manus agent task (proxy key 401, no agent key); production offline behaviour of the recommendation data (the `/studio` route itself was loaded from cache with the server stopped).

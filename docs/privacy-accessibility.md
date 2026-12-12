@@ -14,16 +14,20 @@ Everything personal lives in the browser's IndexedDB on the device, under a sing
 | Personal vocabulary | words saved from SHOW, with a photo thumbnail |
 | Saved lessons | generated lessons, with their activities |
 | Recent messages | the last sentences spoken, so a person can repeat one |
+| Confirmed associations | how often a concept was chosen in a context, and how often it was accepted from a suggestion |
+| Replay events | the last 300 meaningful actions with kind, label, context, duration and timestamp; no audio or images |
+| Gesture profile | the person's own normalised landmark samples, linked to a meaning |
 
 There is no account, no login, no cookie-based tracking and no analytics SDK. The only cookies are none; session identity is not used because the application has no user model. A person can export everything as a JSON file and delete everything from Settings; deletion asks for a second tap.
 
 ### What leaves the device, and when
 
-Only three kinds of data leave the browser, each triggered by an explicit action:
+Only four kinds of data leave the browser, each triggered by an explicit action:
 
 1. **A photo** — when the person taps "Look at this" in SHOW or chooses a page photo in LEARN. The image is resized and re-encoded to JPEG first, which strips EXIF metadata (including location), and sent once to the server, which forwards it once to the vision model. It is not written to disk.
 2. **Text** — the selected words for suggestions, the partner's transcribed question, the message for repair, pasted document text, a topic. Sent once per request.
 3. **A recording** — only when the person taps the microphone in RESPOND. Held in memory for the duration of the transcription request and discarded. The recording is never played back to the partner, and the app does not keep a copy.
+4. **A long partner message** — only when the person taps "Make it simple" in RESPOND. The text is sent once to the simplification procedure; the structured reply is not stored on the server and the original stays on the device.
 
 The server keeps short-lived in-memory caches (recognition results keyed by an image hash, speech files keyed by text hash) so that repeating the same request does not cost a second call. These caches disappear when the process restarts and are never persisted. Server logs contain model names, HTTP status codes and truncated error messages — not images, transcripts or lesson text.
 
@@ -48,6 +52,7 @@ The server sees the photos and text it forwards in order to process them. The Ma
 - **Keyboard**: Tab order follows reading order and includes the bottom quick bar (Help, Yes, No, Stop); Escape closes the confirmation overlay; the overlay moves focus to "Say it" and returns focus to where it was.
 - A tap anywhere during scanning acts as the switch, so a head-pointer, a jelly-bean switch mapped to Space, or a partner pressing the screen all work.
 - **Personal gestures (experimental, optional)**: hand landmarks are computed on the device by MediaPipe from the camera stream, and only normalised numbers are classified; no video is uploaded or stored. A gesture must be seen steadily for three frames, ambiguous or unknown shapes are ignored, and nothing is spoken until the person confirms the match.
+- **Intelligence Studio**: the optional `/studio` route is linked from Settings, not the home screen. Every graph node is a keyboard-operable button with an accessible name, `aria-pressed` and a visible focus ring; zoom and reset controls have labels; the graph has a text summary and a node detail panel. axe-core reports 0 WCAG 2.1 A/AA violations on `/`, `/speak`, `/respond` and `/studio`.
 
 ### Vision
 

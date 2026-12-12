@@ -299,3 +299,42 @@ With the server stopped again: `/`, `/speak`, `/show`, `/learn` and `/settings` 
 ### Manus agent — availability and cost
 
 The only key in the sandbox is the 22-character proxy key; `GET https://api.manus.ai/v2/user.me` returns **401** (“token contains an invalid number of segments”). No live task was created, no credits were spent, and the three agent workflows remain implemented and unit-tested against the documented API but **not demonstrated end to end**. Runtime cost therefore cannot be measured from this environment; the per-task credit price depends on the Manus plan and the task length, as described in `docs/manus-agent.md`.
+
+---
+
+## Hackathon round — additional verification
+
+### Automated
+
+- `pnpm check`: clean.
+- `pnpm test`: **69 / 69** passing in 11 files, including 10 graph/recommendation/ambiguity tests and the existing gesture tests.
+- axe-core WCAG 2.1 A/AA: **0 violations** on `/`, `/speak`, `/respond`, `/studio` at 1280 × 900.
+- Responsive: no horizontal overflow at 375, 768 and 1280 px on those four routes (headless Chromium, `scrollWidth` check).
+- Real-photo gesture benchmark: 22 hand shapes, 15/22 correct (68.2%), 0 wrong gestures, 19/22 novel gestures rejected (86.4%), 0.008 ms classifier time. Method and raw data in `docs/evaluation.md`.
+
+### Browser workflows
+
+| Workflow | Result |
+|---|---|
+| `/studio` graph | Rendered 7 concepts, 2 confirmed links, 3 replay events after a short session; filters, zoom, reset and node detail worked; labels readable at 1280 px |
+| Studio keyboard | Scripted Tab sequence reached “meal, Context”; Enter opened the node detail; focus ring visible; axe clean |
+| SPEAK context | Hospital showed 8 suggestions with reasons; accepting Water stored an accepted association and appeared in the graph |
+| Repair | “Go” triggered “Where do you want to go?” with Home/Toilet/Outside/Hospital/School/Bus; “Say as it is” dismisses |
+| RESPOND understanding | Real `ai.simplify` call preserved a negation, a time limit and a nurse condition; steps were speakable; original toggle worked |
+| Routine help | Skipped five steps, finish screen listed all five with return buttons; returning to the first skipped step reopened 1 / 6 |
+| Malayalam / Hindi | Context names, recommendation reasons, repair prompts, Studio strings and routine help rendered; longest Malayalam reason stayed inside its tile |
+| Mobile 375 px | Home identity + four modules readable; SPEAK context recommendations in two columns; Studio graph and replay usable; no horizontal overflow |
+
+### Defects found and fixed this round
+
+| Defect | Fix |
+|---|---|
+| Repair panel repeated its own question as a subtitle | Removed the redundant line; aria-label now uses the question |
+| Studio graph nodes were mouse-only | Added role, tabIndex, accessible name, aria-pressed, Enter/Space and focus ring |
+| Studio zoom/reset labels were English-only | Added en/ml/hi keys |
+| Recommendation reason text too small | Raised from 10.4 px to 12 px |
+| New UI missing Malayalam/Hindi strings | Added all new keys in three languages |
+
+### Still unverified
+
+Live camera capture/calibration, microphone capture, a live Manus agent task, and production offline behaviour of the recommendation data (the `/studio` route itself was loaded from cache with the server stopped).

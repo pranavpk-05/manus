@@ -2,13 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { CORE_CONCEPTS } from "../lib/concepts";
 import { t as translate } from "../lib/i18n";
 import {
+  clearEvents,
   clearAllData,
+  deleteAssociation,
   deleteConcept,
   deleteLesson,
   deletePack,
   deleteScene,
   deleteShortcut,
+  loadAssociations,
   loadConcepts,
+  loadEvents,
   loadGestureProfile,
   loadLessons,
   loadPacks,
@@ -21,7 +25,9 @@ import {
   loadShortcuts,
   loadSettings,
   loadUsage,
+  logEvent,
   logUsage,
+  recordAssociation,
   saveConcept,
   saveGestureProfile,
   saveLesson,
@@ -39,9 +45,12 @@ import {
 import { onSpeakingChange, speak as speakText, stopSpeaking } from "../lib/speech";
 import { nextSchedule } from "../lib/progress";
 import type {
+  Association,
   Concept,
   ConceptProgress,
+  CommunicationContext,
   GestureProfile,
+  InteractionEvent,
   Lang,
   LessonResultRecord,
   Passport,
@@ -72,7 +81,12 @@ interface AppStateValue {
   addLesson: (lesson: SavedLesson) => Promise<void>;
   removeLesson: (id: string) => Promise<void>;
   usage: UsageEvent[];
-  recordUsage: (conceptId: string) => void;
+  recordUsage: (conceptId: string, options?: { context?: CommunicationContext; accepted?: boolean }) => void;
+  associations: Association[];
+  removeAssociation: (id: string) => Promise<void>;
+  events: InteractionEvent[];
+  logInteraction: (kind: InteractionEvent["kind"], detail: string, options?: { context?: CommunicationContext; durationMs?: number }) => void;
+  clearInteractionLog: () => Promise<void>;
   frequentConcepts: Concept[];
   speakText: (text: string, lang?: Lang) => Promise<void>;
   stopSpeech: () => void;
@@ -125,6 +139,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [passport, setPassport] = useState<Passport>(DEFAULT_PASSPORT);
   const [rehearsalPrefs, setRehearsalPrefs] = useState<RehearsalPreference[]>([]);
   const [gestureProfile, setGestureProfile] = useState<GestureProfile | null>(null);
+  const [associations, setAssociations] = useState<Association[]>([]);
+  const [events, setEvents] = useState<InteractionEvent[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [overlayText, setOverlayText] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -151,6 +167,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         savedPassport,
         savedRehearsal,
         savedGestures,
+        savedAssociations,
+        savedEvents,
       ] = await Promise.all([
         loadSettings(),
         loadConcepts(),
@@ -165,6 +183,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         loadPassport(),
         loadRehearsalPrefs(),
         loadGestureProfile(),
+        loadAssociations(),
+        loadEvents(),
       ]);
       if (cancelled) return;
       setSettings(stored);
@@ -180,6 +200,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setPassport(savedPassport);
       setRehearsalPrefs(savedRehearsal);
       setGestureProfile(savedGestures);
+      setAssociations(savedAssociations);
+      setEvents(savedEvents);
       setReady(true);
     })();
     return () => {
@@ -252,10 +274,41 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setScenes(prev => prev.filter(x => x.id !== id));
   }, []);
 
-  const recordUsage = useCallback((conceptId: string) => {
+  const recordUsage = useCallback((conceptId: string, options?: { context?: CommunicationContext; accepted?: boolean }) => {
     const event: UsageEvent = { id: crypto.randomUUID(), conceptId, at: Date.now() };
     setUsage(prev => [...prev.slice(-400), event]);
     void logUsage(conceptId);
+    if (options?.context) {
+      void recordAssociation(options.context, conceptId, Boolean(options.accepted)).then(saved => {
+        setAssociations(prev => [...prev.filter(item => item.id !== saved.id), saved]);
+      });
+    }
+  }, []);
+
+  const logInteraction = useCallback(
+    (kind: InteractionEvent["kind"], detail: string, options?: { context?: CommunicationContext; durationMs?: number }) => {
+      const entry: InteractionEvent = {
+        id: crypto.randomUUID(),
+        at: Date.now(),
+        kind,
+        detail,
+        context: options?.context,
+        durationMs: options?.durationMs,
+      };
+      setEvents(prev => [entry, ...prev].slice(0, 300));
+      void logEvent({ kind, detail, context: options?.context, durationMs: options?.durationMs, at: entry.at });
+    },
+    []
+  );
+
+  const removeAssociation = useCallback(async (id: string) => {
+    await deleteAssociation(id);
+    setAssociations(prev => prev.filter(item => item.id !== id));
+  }, []);
+
+  const clearInteractionLog = useCallback(async () => {
+    await clearEvents();
+    setEvents([]);
   }, []);
 
   const allConcepts = useMemo(() => [...CORE_CONCEPTS, ...customConcepts], [customConcepts]);
@@ -427,6 +480,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setPassport(DEFAULT_PASSPORT);
     setRehearsalPrefs([]);
     setGestureProfile(null);
+    setAssociations([]);
+    setEvents([]);
     setSettings(DEFAULT_SETTINGS);
   }, []);
 
@@ -449,6 +504,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     removeLesson,
     usage,
     recordUsage,
+    associations,
+    removeAssociation,
+    events,
+    logInteraction,
+    clearInteractionLog,
     frequentConcepts,
     speakText: speak,
     stopSpeech: stopSpeaking,

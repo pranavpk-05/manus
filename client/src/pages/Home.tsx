@@ -50,6 +50,29 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="mb-5" aria-label={t("identityHeadline")}>
+        <h2 className="max-w-[18ch] text-[1.7rem] font-extrabold leading-tight tracking-tight">{t("identityHeadline")}</h2>
+        <p className="mt-2 max-w-[46ch] text-base font-medium leading-snug text-muted-foreground">{t("identitySub")}</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {[
+            { key: "capExpress", desc: "capExpressDesc", path: "/speak" },
+            { key: "capUnderstand", desc: "capUnderstandDesc", path: "/respond" },
+            { key: "capGrow", desc: "capGrowDesc", path: "/learn" },
+          ].map(item => (
+            <button
+              key={item.key}
+              type="button"
+              data-scan
+              onClick={() => navigate(item.path)}
+              className="rounded-xl border border-border bg-card p-2.5 text-left hover:border-primary"
+            >
+              <span className="block text-sm font-extrabold">{t(item.key)}</span>
+              <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t(item.desc)}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="list">
         {MODULES.map(module => {
           const Icon = module.icon;
@@ -102,7 +125,7 @@ export default function Home() {
       ) : null}
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Everyone deserves to be understood.
+        {t("homeFooter")}
       </p>
     </AppShell>
   );

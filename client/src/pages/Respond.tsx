@@ -2,6 +2,7 @@ import { Ear, MessageSquareQuote, Mic, RotateCcw, Square, Volume2, X } from "luc
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AppShell } from "../components/AppShell";
+import { ConceptIcon } from "../components/ConceptIcon";
 import { MessagePreview } from "../components/MessagePreview";
 import { startRecording, transcribe, type Recorder } from "../lib/speech";
 import { trpc } from "../lib/trpc";
@@ -11,6 +12,111 @@ import { useApp } from "../state/AppState";
 type Stage = "idle" | "consent" | "listening" | "transcribing" | "review" | "analyzing" | "answers";
 
 const HISTORY_LIMIT = 8;
+
+interface SimpleStep {
+  text_en: string;
+  text_ml: string;
+  text_hi: string;
+  icon: string;
+  important: boolean;
+}
+
+interface SimpleResult {
+  summary: string;
+  steps: SimpleStep[];
+  preserved: string[];
+}
+
+function UnderstandPanel() {
+  const { t, lang, outLang, speakText, logInteraction } = useApp();
+  const [text, setText] = useState("");
+  const [result, setResult] = useState<SimpleResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const simplify = trpc.ai.simplify.useMutation({
+    onSuccess: data => {
+      setResult(data as SimpleResult);
+      setError(null);
+      logInteraction("understand", data.summary);
+    },
+    onError: () => setError(t("understandOffline")),
+  });
+
+  return (
+    <details className="panel p-4">
+      <summary className="cursor-pointer text-base font-bold">{t("understandLong")}</summary>
+      <p className="mt-1 text-sm text-muted-foreground">{t("understandLongHelp")}</p>
+      <textarea
+        value={text}
+        onChange={event => setText(event.target.value)}
+        rows={3}
+        aria-label={t("understandLong")}
+        className="mt-2 w-full rounded-xl border border-input bg-card p-3 text-base"
+      />
+      <button
+        type="button"
+        data-scan
+        className="btn btn-primary mt-2 w-full sm:w-auto"
+        onClick={() => simplify.mutate({ text: text.trim(), lang: outLang })}
+        disabled={text.trim().length < 8 || simplify.isPending}
+      >
+        {simplify.isPending ? t("simplifying") : t("makeSimple")}
+      </button>
+      {error ? (
+        <p className="mt-2 rounded-lg border border-border bg-card p-2 text-sm" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {result ? (
+        <div className="mt-3">
+          <p className="text-lg font-bold" lang={outLang}>
+            {result.summary}
+          </p>
+          <h3 className="mt-3 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("understandSteps")}</h3>
+          <ol className="mt-1 grid gap-2">
+            {result.steps.map((step, index) => (
+              <li key={index} className={`flex items-center gap-2 rounded-xl border p-2 ${step.important ? "border-primary" : "border-border"}`}>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">
+                  {index + 1}
+                </span>
+                <ConceptIcon icon={step.icon} className="h-6 w-6 shrink-0" />
+                <span className="min-w-0 flex-1 text-base font-medium" lang={outLang}>
+                  {step[`text_${outLang}` as "text_en"]}
+                </span>
+                <button
+                  type="button"
+                  data-scan
+                  className="btn btn-ghost px-2 py-1"
+                  aria-label={`${t("listenAgain")}: ${step[`text_${outLang}` as "text_en"]}`}
+                  onClick={() => void speakText(step[`text_${outLang}` as "text_en"], outLang)}
+                >
+                  <Volume2 className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ol>
+          {result.preserved.length ? (
+            <div className="mt-3">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("keptConditions")}</h3>
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {result.preserved.map((item, index) => (
+                  <li key={index} className="chip">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer font-semibold">{t("showOriginal")}</summary>
+            <p className="mt-1 whitespace-pre-wrap text-muted-foreground" lang={lang}>
+              {text}
+            </p>
+          </details>
+        </div>
+      ) : null}
+    </details>
+  );
+}
 
 export default function Respond() {
   const { t, lang, outLang, partnerLang, announce, speakText, allConcepts } = useApp();
@@ -241,6 +347,8 @@ export default function Respond() {
               {t("showAnswers")}
             </button>
           </section>
+
+          <UnderstandPanel />
 
           {error ? <p className="panel p-3 text-sm text-muted-foreground" role="status">{error}</p> : null}
         </div>

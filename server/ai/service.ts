@@ -79,6 +79,24 @@ const RepairSchema = z.object({
 });
 export type RepairResult = z.infer<typeof RepairSchema>;
 
+const SimplifySchema = z.object({
+  summary: z.string().min(1).max(240),
+  steps: z
+    .array(
+      z.object({
+        text_en: z.string().min(1).max(160),
+        text_ml: z.string().min(1).max(240),
+        text_hi: z.string().min(1).max(240),
+        icon: z.string().max(40).default("idea"),
+        important: z.boolean().default(false),
+      })
+    )
+    .min(1)
+    .max(7),
+  preserved: z.array(z.string().max(120)).max(6).default([]),
+});
+export type SimplifyResult = z.infer<typeof SimplifySchema>;
+
 const LessonSchema = z.object({
   title: z.string().min(1).max(90),
   objective: z.string().min(1).max(200),
@@ -253,6 +271,46 @@ Return JSON only.`,
     maxTokens: 900,
   });
   return parseOrNull(RepairSchema, raw, "RepairSchema");
+}
+
+export async function simplifyMessage(text: string, lang: Lang): Promise<SimplifyResult | null> {
+  const raw = await completeJson({
+    system: `${BASE_RULES}
+You help a person understand a longer instruction or message. Rewrite it as:
+- one short summary sentence in the second person ("you"), and
+- an ordered list of concrete steps (1-7). Each step is one short action, written in all three languages, with a familiar icon.
+- a "preserved" list naming the conditions you kept: negations, quantities, times, warnings and dependencies (for example "not before 8 pm" or "only if the nurse agrees"). Only list what is actually present in the message.
+Do not drop, soften or invent any condition, warning, number, name or time. Do not add steps the message does not imply. If the message is a question or a statement rather than instructions, one step may restate it and ask the person what they want to do. ${langLine(lang)}
+Return JSON only.`,
+    content: `The message to make accessible: "${text.slice(0, 1200)}"`,
+    schemaName: "simplify",
+    schema: {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        steps: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              text_en: { type: "string" },
+              text_ml: { type: "string" },
+              text_hi: { type: "string" },
+              icon: { type: "string" },
+              important: { type: "boolean" },
+            },
+            required: ["text_en", "text_ml", "text_hi", "icon", "important"],
+            additionalProperties: false,
+          },
+        },
+        preserved: { type: "array", items: { type: "string" } },
+      },
+      required: ["summary", "steps", "preserved"],
+      additionalProperties: false,
+    },
+    maxTokens: 1400,
+  });
+  return parseOrNull(SimplifySchema, raw, "SimplifySchema");
 }
 
 export async function suggestMessages(selected: string[], lang: Lang, context?: string): Promise<MessageOption[] | null> {

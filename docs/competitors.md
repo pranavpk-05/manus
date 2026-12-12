@@ -46,6 +46,10 @@ A number of research prototypes and newer apps use language models to expand tel
 | Languages | English-first, others as add-ons | English, Malayalam, Hindi equal, interface and speech independent |
 | Hardware | Often a dedicated tablet or device | Any phone or tablet, installable PWA |
 | Offline | Usually yes | Yes for core communication; AI features need a connection |
+| Personalisation | Clinician edits the grid; usage may reorder pages | Local confirmed-choice graph, context ranking with a factual reason, user can delete links; the core board never rearranges itself |
+| Ambiguity | Partner guesses, or user navigates back | Structured repair choices for incomplete messages, plus "say as it is" |
+| Partner's long message | Partner simplifies manually | Summary, numbered steps and preserved conditions, original always available |
+| Gestures | Dedicated access methods with clinical setup | Experimental personal gestures trained and tested on the device, unknown shapes rejected, confirmation required |
 
 ## Where EXPRESS is weaker
 

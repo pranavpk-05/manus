@@ -18,7 +18,7 @@
 
 **[0:50 — The idea]**
 
-"We built EXPRESS. It turns the phone already in the caregiver's pocket into a communication partner. Four moves."
+"We built EXPRESS: adaptive intelligence for human expression. It keeps four familiar moves, and underneath them it learns from what this person actually confirms."
 
 *Show the home screen.*
 
@@ -36,27 +36,41 @@
 
 "**Learn.** A lesson about the object in front of you, or a page, or a topic — with a short check and gentle feedback. Learn a word, then use it to speak."
 
+**[1:45 — The new layer]**
+
+"Three things are new this round.
+
+**The board learns the moment.** Choose Hospital and EXPRESS puts pain, water, doctor, nurse and toilet first, each with a plain reason: 'common need here', or 'you chose this here before'. Tap Water and the link is stored only because you confirmed it.
+
+**It asks instead of guessing.** Tap 'Go' and it does not invent a destination. It asks 'Where do you want to go?' and offers places, plus a way to say the message as it is.
+
+**It understands the other direction too.** Paste a partner's long instruction — school bag, breakfast, do not leave before 8, only go if the nurse says it is safe — and EXPRESS returns a short summary, numbered steps and a 'Conditions kept' list. The 'do not' survives. The original is always one tap away."
+
+*Open Settings → Intelligence Studio.*
+
+"This is the optional Studio, not the home screen. It shows the confirmed graph, lets you delete a link, and tests your own gestures on held-out samples. No diagnosis, no hidden score, no inference from how fast you answered."
+
 **[1:45 — Why this is different]**
 
-"Three decisions make EXPRESS different from a demo.
+"Three decisions keep this honest.
 
 It never guesses. It says 'likely dog', not 'this is your dog'.
 
 It never speaks for you without confirmation. Every message goes through a big Say it button.
 
-And it is honest. When the AI cannot help, it says so and gives you the board. There are no canned answers anywhere in this product."
+And it keeps the original. When understanding fails, the partner's words are still there and the board still works."
 
 **[2:10 — What is real]**
 
-"Everything you just saw is running: a real vision model, real speech recognition, real Malayalam and Hindi speech, and a tested sentence engine backed by 59 passing tests. It installs as an app and its core works offline."
+"Everything you just saw is running: real vision, speech recognition, Malayalam and Hindi speech, a tested sentence engine and 69 passing tests. The gesture classifier was measured on 22 real hand photos: 68.2% held-out accuracy, zero wrong gestures, 86.4% of unseen gestures rejected. That is why gestures are experimental and always confirmed. On the same kind of three-message hospital task, context suggestions did not reduce taps — 18 versus 19 — so we do not claim they do. Their benefit is recognition and search."
 
 **[2:25 — What is next, honestly]**
 
-"What we have not done is test it with the people it is for. No clinician has reviewed it. No study has measured it. That is the next step: a formative study with aphasia patients, their caregivers and speech-language pathologists — and we will publish the results, good or bad."
+"What we have not done is test it with the people it is for. No clinician has reviewed it. No live camera or microphone run was possible in this environment. That is the next step: a formative study with aphasia patients, their caregivers and speech-language pathologists — and we will publish the results, good or bad."
 
 **[2:45 — Close]**
 
-"Communication is not a feature. It is how a person stays a person. EXPRESS is a way to give that back, one sentence at a time."
+"Communication is not a feature. It is how a person stays a person. EXPRESS adapts to the person — not the other way round."
 
 "Thank you."
 

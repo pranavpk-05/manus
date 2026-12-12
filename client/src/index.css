@@ -332,3 +332,10 @@ html[data-motion="reduced"] *::after {
     margin: 12mm;
   }
 }
+
+/* Keyboard focus for interactive graph nodes in the optional Studio. */
+.graph-node:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 999px;
+}

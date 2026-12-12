@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Pencil, RotateCcw, SkipForward, Volume2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, HelpCircle, Pencil, RotateCcw, SkipForward, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AppShell } from "./AppShell";
 import { ConceptIcon } from "./ConceptIcon";
@@ -17,6 +17,7 @@ export function RoutinePlayer({ routine, onExit, onEdit }: { routine: Routine; o
   const [finished, setFinished] = useState(false);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [spoken, setSpoken] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const step = routine.steps[index];
   const total = routine.steps.length;
@@ -50,6 +51,14 @@ export function RoutinePlayer({ routine, onExit, onEdit }: { routine: Routine; o
     setFinished(false);
   };
 
+  const returnTo = (stepId: string) => {
+    const target = routine.steps.findIndex(item => item.id === stepId);
+    if (target < 0) return;
+    setSkipped(prev => prev.filter(id => id !== stepId));
+    setIndex(target);
+    setFinished(false);
+  };
+
   if (finished) {
     return (
       <AppShell title={routine.title} wide>
@@ -62,6 +71,22 @@ export function RoutinePlayer({ routine, onExit, onEdit }: { routine: Routine; o
             {t("routineFinishedHelp")} · {total} {t("steps")}
             {skipped.length ? ` · ${skipped.length} ${t("skipped")}` : ""}
           </p>
+          {skipped.length ? (
+            <div className="mt-3 text-left">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("skippedSteps")}</h3>
+              <ul className="mt-1 grid gap-1">
+                {routine.steps
+                  .filter(item => skipped.includes(item.id))
+                  .map(item => (
+                    <li key={item.id}>
+                      <button type="button" data-scan className="btn w-full justify-start text-left" onClick={() => returnTo(item.id)}>
+                        {stepText(item, lang)} · {t("returnToStep")}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ) : null}
           <div className="mt-4 grid gap-2">
             <button type="button" data-scan className="btn btn-primary btn-lg" onClick={restart}>
               <RotateCcw className="h-5 w-5" aria-hidden="true" />
@@ -144,6 +169,32 @@ export function RoutinePlayer({ routine, onExit, onEdit }: { routine: Routine; o
           {t("repeat")}
         </button>
       </div>
+
+      <details className="panel mt-2 p-3" open={helpOpen} onToggle={event => setHelpOpen((event.target as HTMLDetailsElement).open)}>
+        <summary className="cursor-pointer text-sm font-bold">{t("cantFind")}</summary>
+        <p className="mt-1 text-sm text-muted-foreground">{t("cantFindHelp")}</p>
+        <div className="mt-2 grid gap-2">
+          <button
+            type="button"
+            data-scan
+            className="btn"
+            onClick={() => {
+              void speakText(speakTextForStep);
+            }}
+          >
+            <Volume2 className="h-5 w-5" aria-hidden="true" />
+            {t("showMeWhere")}
+          </button>
+          <button type="button" data-scan className="btn" onClick={() => void speakText(t("askHelpPhrase"))}>
+            <HelpCircle className="h-5 w-5" aria-hidden="true" />
+            {t("askSomeone")}
+          </button>
+          <button type="button" data-scan className="btn" onClick={() => goNext(true)}>
+            <SkipForward className="h-5 w-5" aria-hidden="true" />
+            {t("findLater")}
+          </button>
+        </div>
+      </details>
 
       <button type="button" data-scan className="btn btn-ghost mt-2 w-full" onClick={onExit}>
         {t("back")}

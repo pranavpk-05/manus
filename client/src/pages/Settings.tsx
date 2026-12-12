@@ -1,5 +1,6 @@
 import { Download, ImagePlus, Sparkles, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { AppShell } from "../components/AppShell";
 import { AgentStatus } from "../components/AgentStatus";
 import { PackPreview, ShortcutPreview } from "../components/AgentPreviews";
@@ -86,6 +87,7 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 }
 
 export default function Settings() {
+  const [, navigate] = useLocation();
   const {
     settings,
     updateSettings,
@@ -268,6 +270,11 @@ export default function Settings() {
   return (
     <AppShell title={t("settings")} wide>
       <h1 className="sr-only">{t("caregiver")}</h1>
+      <Section title={t("studio")} description={t("studioDesc")}>
+        <button type="button" data-scan className="btn btn-primary" onClick={() => navigate("/studio")}>
+          {t("openStudio")}
+        </button>
+      </Section>
       <Section title={t("language")} description={t("languageHelp")}>
         <ChoiceRow label={t("screenLanguage")} value={settings.interfaceLang} options={langOptions} onChange={value => updateSettings({ interfaceLang: value })} />
         <ChoiceRow label={t("speechLanguage")} value={settings.outputLang} options={langOptions} onChange={value => updateSettings({ outputLang: value })} />

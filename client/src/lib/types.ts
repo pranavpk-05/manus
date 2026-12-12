@@ -170,6 +170,54 @@ export interface UsageEvent {
   at: number;
 }
 
+/* ------------------------ Personal communication graph ------------------------ */
+
+export type CommunicationContext = "meal" | "hospital" | "classroom" | "travel" | "home" | "social";
+
+export const CONTEXTS: { id: CommunicationContext; key: string; icon: string }[] = [
+  { id: "meal", key: "ctxMeal", icon: "food" },
+  { id: "hospital", key: "ctxHospital", icon: "doctor" },
+  { id: "classroom", key: "ctxClassroom", icon: "book" },
+  { id: "travel", key: "ctxTravel", icon: "bus" },
+  { id: "home", key: "ctxHome", icon: "home" },
+  { id: "social", key: "ctxSocial", icon: "friend" },
+];
+
+/** A user-confirmed link between a context and a concept, with its evidence. */
+export interface Association {
+  /** `${context}:${conceptId}` */
+  id: string;
+  context: CommunicationContext;
+  conceptId: string;
+  /** Times the person chose this concept in this context. */
+  count: number;
+  /** Times it was selected from a recommendation in this context. */
+  accepted: number;
+  lastAt: number;
+}
+
+export type InteractionKind =
+  | "select"
+  | "recommendation"
+  | "recommendation-accepted"
+  | "say"
+  | "gesture-match"
+  | "gesture-confirm"
+  | "repair"
+  | "understand";
+
+/** Local, bounded replay log. No audio, images or model reasoning. */
+export interface InteractionEvent {
+  id: string;
+  at: number;
+  kind: InteractionKind;
+  /** Short human-readable detail, e.g. a concept label. */
+  detail: string;
+  context?: CommunicationContext;
+  /** Wall-clock duration of the action that produced this event. */
+  durationMs?: number;
+}
+
 /* ------------------------------ Visual scenes ------------------------------ */
 
 export interface SceneHotspot {
@@ -388,6 +436,8 @@ export interface Passport {
 export interface GestureDefinition {
   id: string;
   name: string;
+  /** Optional board concept this gesture means, so output follows the speech language. */
+  conceptId?: string;
   /** Exact phrase spoken after the person confirms the recognised gesture. */
   phrase: string;
   /** Normalised 42-number landmark vectors recorded by the person. */

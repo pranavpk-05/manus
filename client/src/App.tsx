@@ -14,6 +14,7 @@ const Show = lazy(() => import("./pages/Show"));
 const Respond = lazy(() => import("./pages/Respond"));
 const Learn = lazy(() => import("./pages/Learn"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Studio = lazy(() => import("./pages/Studio"));
 
 function Loading() {
   return (
@@ -34,6 +35,7 @@ function Router() {
         <Route path={"/respond"} component={Respond} />
         <Route path={"/learn"} component={Learn} />
         <Route path={"/settings"} component={Settings} />
+        <Route path={"/studio"} component={Studio} />
         <Route path={"/404"} component={NotFound} />
         <Route component={NotFound} />
       </Switch>
