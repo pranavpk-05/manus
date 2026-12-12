@@ -221,3 +221,81 @@ IndexedDB `express` is now version 5 with additional stores `routines`, `rehears
 - **Load, concurrency and long sessions.**
 
 These gaps are the basis for the limitations in the README and for the roadmap.
+
+## Final audit round — 12 December 2026
+
+Starting checkpoint `checkpoint-independence-v1` (`30164a9`), published at `https://express-iadxfcpk.manus.space`. Same sandbox and browser, `pnpm dev` on port 3000 and the production build served on port 3010. All results below were observed; nothing is a user study or a clinical outcome.
+
+### Automated tests and build
+
+`pnpm check` passes. `pnpm test`: **10 files, 59 tests, all passing** (two new sentence tests for Yes/No answers). `pnpm build` succeeds; the production client is about 105 KB for the server bundle plus hashed route chunks.
+
+### Responsive layout
+
+Every route was loaded in a same-origin 375 × 812 iframe with the text scale at **A++ (root font 21 px)** and high contrast on, then measured with `scrollWidth` vs `clientWidth`:
+
+| Route | Before | After |
+|---|---|---|
+| `/` | 360 / 360 | 360 / 360 |
+| `/speak` | 360 / 360 | 360 / 360 |
+| `/show` | **398 / 360** | 360 / 360 |
+| `/respond` (Malayalam) | **376 / 360** | 360 / 360 |
+| `/learn` | 360 / 360 | 360 / 360 |
+| `/settings` | 360 / 360 | 360 / 360 |
+
+Fixes: grid children now get `min-width: 0` (one long label was forcing a 382 px track on SHOW); `.btn` labels wrap instead of using `nowrap`, which clipped Malayalam and Hindi button text and pushed RESPOND sideways; header titles no longer truncate on phones and all header buttons are at least 44 × 44 px; Settings remove-word buttons are 44 px tall; the settings page title reads “Settings” instead of “Caregiver settings”. Tablet 768 × 1024 and desktop 1280 × 800 screenshots of all six routes were reviewed: no horizontal overflow, no clipped headings. The SPEAK category strip scrolls horizontally by design and is visibly clipped at the right edge on narrow screens.
+
+### Accessibility
+
+An audit script on all six routes found: no unnamed buttons or links, no image without `alt`, exactly one `h1` per route, `header`/`nav`/`main` landmarks, no duplicate ids, no positive `tabindex`, and no unlabelled inputs (the hidden photo input now has `aria-label="Choose a photo"`). The QuickBar is last in DOM order, so Tab reaches Help/Yes/No/Stop after the page content; the skip link is first. A scripted `Space` press on a highlighted scan target navigated to Settings, confirming scan activation; scan order sampled as Home → Language → Settings → the four module cards → lesson → Help → Yes → No → Stop. In SPEAK, the scan highlight moved onto tiles and selecting one added it to the message bar. The overlay focus trap, Escape handling and focus return were re-checked earlier in this round.
+
+Contrast in high-contrast mode (computed colours converted through a canvas because Tailwind 4 emits oklch): muted text **14.16:1**, primary button text **9.58:1**, QuickBar **19.8:1**. All exceed WCAG AA.
+
+### Language, speech and microphone
+
+| Check | Observed |
+|---|---|
+| Malayalam and Hindi interface | Full interfaces rendered with correct conjuncts and no overflow at 375 px; settings footer and the six situation-pack names were still English and are now translated (`sitHospital` … `wordsAvailable`) |
+| Recorded speech | `POST /api/tts` returned 200 `audio/wav`, 24 kHz mono for English, Malayalam and Hindi; durations 1.44 s, 2.04 s and 2.08 s for “I need water” / “എനിക്ക് വെള്ളം വേണം” / “मुझे पानी चाहिए” |
+| Speech intelligibility | Each generated clip was transcribed by an independent speech-to-text service: **exact match in all three languages**, including Malayalam script |
+| Microphone permission denied | RESPOND showed “Microphone permission is needed. You can type instead.” and kept the typed question field usable |
+| TTS status | `/api/tts/status` → `{"enabled":true}` |
+
+### Workflows
+
+| Workflow | What was run | Observed |
+|---|---|---|
+| RESPOND typed | “Do you want some water?” → Show my answers | 6 choices: Yes / No / say again / don’t understand / refusal / Something else; choosing one opens the “CHECK THE MESSAGE — This was suggested by AI” preview with Say it and Discard; only Say it speaks; a repair panel follows |
+| SHOW photo | Uploaded a 485 KB living-room photo through the file input | Description plus four objects (sofa, table, cup, fireplace); selecting “table” replaced the sofa suggestions with table-specific ones (regression fixed earlier) |
+| SHOW scene, AI | “Make a talking picture” → same photo | The scene localiser returned “I could not find objects in this photo. You can add them by hand.” — the object-recognition path worked, the scene path did not on this photo |
+| SHOW scene, manual | Tap photo → Water → name “Audit room” → Save | Hotspot saved, scene reopened from My places and the hotspot offered “Water — Help me with this” |
+| Camera unavailable | “Make a talking picture” without a camera | “I cannot use the camera” with Choose a photo / Close; no crash |
+| LEARN completion | Saved lesson “Shapes Around Us”, 7 steps | Reached 7/7 and the “Lesson finished” screen with circle/square/triangle, Save these words, Use in Speak, Another lesson; the words then appeared in SPEAK’s Learning tab; IndexedDB `progress` stored attempts, correct, ease, interval and due date |
+| LEARN score inflation | Repeated clicks on the same wrong option | Fixed: the same wrong option no longer records another attempt; two new unit tests cover Yes/No answers after want/need/like, which previously dropped “Yes” and said “I want something.” |
+| Rehearsal | Hospital pack, chose “I need help” | Partner reply, “YOU CHOSE … Will say: I need help, please.”, the caveat “practice example, not a prediction”, and preference feedback (felt right / close / another way), no score |
+| Routine | “My morning”, 6 steps | Back disabled at step 1; Next advanced through all six steps; Skip and Repeat present |
+| Agent fallback | “Make this pack” with no agent key | Clear message “The agent is not set up on this server yet. Everything else works.”; nothing was created or sent |
+
+### Selection count and time against a static board
+
+Automated, three trials per scenario, 200 ms between selections, measured with `performance.now()` in the same browser. EXPRESS counts include “Say it”; the static boards speak as soon as a tile is tapped. These are technical measurements, **not** user studies, and they exclude visual search, fatigue and learning.
+
+| Message | EXPRESS selections / median time | Static 24-word board | Static 12-phrase board |
+|---|---|---|---|
+| “I want water.” | 5 / 1.10 s | 3 / 0.60 s | 1 / 0.20 s |
+| “Where is the bathroom?” | 5 / 1.16 s | 2 / 0.40 s | 1 / 0.20 s |
+| “Please help me.” | 1 (QuickBar Help) / 0.60 s | 1 / 0.20 s | 1 / 0.20 s |
+
+The word-by-word board needs two to five more selections than a phrase-based static board; the QuickBar already matches a phrase board for Help. The agent’s phrase-shortcut workflow is designed to close this gap, but it could not be demonstrated without a working Manus key.
+
+### Offline behaviour — and a defect found
+
+The production build was served on port 3010, loaded online once, then the server was stopped. The first run exposed a real bug: **offline SHOW crashed** with “Failed to fetch dynamically imported module …/Show-Ce9Wn52Q.js”. The service worker kept the previous build’s cache (old hashed chunks) because its cache name was fixed and its script had not changed, so the browser never installed the new precache. Other routes that happened to be cached still loaded, which is why the failure was easy to miss.
+
+The fix: the cache is now named `express-shell-<build version>`, install precaches the manifest’s files with `cache: "no-store"`, activate deletes superseded EXPRESS caches only, and `scripts/stamp-sw.mjs` writes the build version into `dist/public/sw.js` so every build changes the worker bytes. After rebuilding, the browser installed `express-shell-mxkrvjf0` (21 entries, including the current SHOW chunk) and removed the old cache.
+
+With the server stopped again: `/`, `/speak`, `/show`, `/learn` and `/settings` all loaded from cache; “I Want Yes” composed and “Say it” produced “I want that.”; no network request was needed. AI features, recorded TTS and transcription still require a connection, and offline speech uses the device voice.
+
+### Manus agent — availability and cost
+
+The only key in the sandbox is the 22-character proxy key; `GET https://api.manus.ai/v2/user.me` returns **401** (“token contains an invalid number of segments”). No live task was created, no credits were spent, and the three agent workflows remain implemented and unit-tested against the documented API but **not demonstrated end to end**. Runtime cost therefore cannot be measured from this environment; the per-task credit price depends on the Manus plan and the task length, as described in `docs/manus-agent.md`.

@@ -31,16 +31,16 @@ export function AppShell({ children, title, showBack = true, showQuickBar = true
         Skip to main content
       </a>
       <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
-        <div className={`mx-auto flex items-center gap-2 px-3 py-2 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
+        <div className={`mx-auto flex items-center gap-1 px-2 py-2 sm:gap-2 sm:px-3 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
           {showBack && location !== "/" ? (
-            <button type="button" data-scan className="btn btn-ghost" onClick={() => window.history.back()} aria-label={t("back")}>
+            <button type="button" data-scan className="btn btn-ghost min-h-11 min-w-11 px-2 sm:min-h-14 sm:min-w-0 sm:px-4" onClick={() => window.history.back()} aria-label={t("back")}>
               <ArrowLeft className="h-6 w-6" aria-hidden="true" />
             </button>
           ) : null}
           <button
             type="button"
             data-scan
-            className="btn btn-ghost"
+            className="btn btn-ghost min-h-11 min-w-11 px-2 sm:min-h-14 sm:min-w-0 sm:px-4"
             onClick={() => navigate("/")}
             aria-label={t("home")}
             aria-current={location === "/" ? "page" : undefined}
@@ -59,17 +59,19 @@ export function AppShell({ children, title, showBack = true, showQuickBar = true
           <button
             type="button"
             data-scan
-            className="btn"
+            className="btn min-h-11 min-w-11 px-2 sm:min-h-14 sm:min-w-0 sm:px-4"
             onClick={cycleLanguage}
             aria-label={`${t("language")}: ${LANG_NAMES[lang]}`}
           >
             <Languages className="h-5 w-5" aria-hidden="true" />
-            <span className="text-sm">{LANG_NAMES[lang]}</span>
+            {/* On phones the language name is dropped so the page title stays readable;
+                the button keeps its accessible name. */}
+            <span className="hidden text-sm sm:inline">{LANG_NAMES[lang]}</span>
           </button>
           <button
             type="button"
             data-scan
-            className="btn btn-ghost"
+            className="btn btn-ghost min-h-11 min-w-11 px-2 sm:min-h-14 sm:min-w-0 sm:px-4"
             onClick={() => navigate("/settings")}
             aria-label={t("settings")}
           >

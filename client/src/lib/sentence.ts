@@ -174,6 +174,40 @@ function modalSentence(subject: Subject, modal: Concept, negated: boolean, obj: 
     return { en, ml: finish(ml), hi: finish(hi), confident: false, intent: `${subject}:${id}` };
   }
 
+  // "Yes" and "No" answer the previous question. Used after want/need/like they
+  // mean "that", so the sentence keeps the answer instead of dropping it and
+  // saying only "I want something."
+  if (obj.id === "yes" || obj.id === "no") {
+    const negative = obj.id === "no" || negated;
+    const positive =
+      id === "want" || id === "need"
+        ? subject === "i"
+          ? "I want that."
+          : "We want that."
+        : subject === "i"
+          ? "I like that."
+          : "We like that.";
+    const negativeEn =
+      id === "want" || id === "need"
+        ? subject === "i"
+          ? "I do not want that."
+          : "We do not want that."
+        : subject === "i"
+          ? "I do not like that."
+          : "We do not like that.";
+    const mlPositive = id === "want" || id === "need" ? `${d.ml} അത് വേണം` : `${d.ml} അത് ഇഷ്ടമാണ്`;
+    const mlNegative = id === "want" || id === "need" ? `${d.ml} അത് വേണ്ട` : `${d.ml} അത് ഇഷ്ടമല്ല`;
+    const hiPositive = id === "want" || id === "need" ? `${d.hi} वह चाहिए` : `${d.hi} वह पसंद है`;
+    const hiNegative = id === "want" || id === "need" ? `${d.hi} वह नहीं चाहिए` : `${d.hi} वह पसंद नहीं है`;
+    return {
+      en: negative ? negativeEn : positive,
+      ml: finish(negative ? mlNegative : mlPositive),
+      hi: finish(negative ? hiNegative : hiPositive),
+      confident: true,
+      intent: `${subject}:${id}:answer:${obj.id}`,
+    };
+  }
+
   const npEn = englishNounPhrase(obj, attrs, { demonstrative });
   const npMl = mlNounPhrase(obj, attrs);
   const npHi = hiNounPhrase(obj, attrs);
@@ -368,6 +402,7 @@ function buildSentenceRaw(tokens: Concept[]): SentenceResult | null {
   const attrs = tokens.filter(x => x.role === "attr");
   const objects = tokens.filter(x => x.role === "noun");
   const fixedTokens = tokens.filter(x => x.role === "particle" && x.id !== "not");
+  const answer = tokens.find(x => x.id === "yes" || x.id === "no");
 
   if (pain) return painSentence(objects.find(o => o.category === "body" && o.id !== "pain"), negated);
 
@@ -380,7 +415,7 @@ function buildSentenceRaw(tokens: Concept[]): SentenceResult | null {
 
   if (verb) return verbSentence(subject, verb, negated, objects, attrs, modal);
 
-  if (modal) return modalSentence(subject, modal, negated, objects[0], attrs);
+  if (modal) return modalSentence(subject, modal, negated, objects[0] ?? answer, attrs);
 
   if (objects.length) {
     const main = objects[0];

@@ -55,6 +55,20 @@ describe("buildSentence", () => {
     expect(result?.en).toBe("I need to go home.");
   });
 
+  it("keeps a Yes answer instead of dropping it", () => {
+    const result = buildSentence(tokens(["i", "want", "yes"]));
+    expect(result?.en).toBe("I want that.");
+    expect(result?.confident).toBe(true);
+    expect(result?.ml).toContain("അത് വേണം");
+    expect(result?.hi).toContain("वह चाहिए");
+  });
+
+  it("turns a No answer into a negative sentence", () => {
+    const result = buildSentence(tokens(["i", "want", "no"]));
+    expect(result?.en).toBe("I do not want that.");
+    expect(result?.confident).toBe(true);
+  });
+
   it("speaks a fixed phrase as stored", () => {
     const result = buildSentence(tokens(["help"]));
     expect(result?.en).toBe("Please help me.");

@@ -119,6 +119,12 @@ html[data-motion="reduced"] *::after {
   * {
     @apply border-border outline-ring/50;
   }
+  /* Grid items default to min-width:auto. A long label or a file input inside
+     one card could then widen its track past the screen, pushing the whole
+     page sideways. Let tracks shrink and let their content wrap instead. */
+  .grid > * {
+    min-width: 0;
+  }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
@@ -224,6 +230,9 @@ html[data-motion="reduced"] *::after {
     justify-content: space-between;
     gap: 0.75rem;
     min-height: 150px;
+    /* Grid items default to min-width:auto, which let a long label push the
+       whole page sideways on phones. Cards may shrink and wrap instead. */
+    min-width: 0;
     padding: 1.1rem;
     border-radius: 1.35rem;
     border: 1.5px solid var(--border);
@@ -258,7 +267,10 @@ html[data-motion="reduced"] *::after {
     gap: 0.5rem;
     min-height: 56px;
     padding: 0 1rem;
-    white-space: nowrap;
+    /* Malayalam and Hindi labels are longer than English. Wrapping keeps the
+       whole label readable on a phone instead of clipping it. */
+    white-space: normal;
+    text-align: center;
     border-radius: 0.85rem;
     border: 1.5px solid var(--border);
     background: var(--card);

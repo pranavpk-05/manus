@@ -128,6 +128,7 @@ export default function Speak() {
 
   return (
     <AppShell title={t("speak")}>
+      <h1 className="sr-only">{t("speak")}</h1>
       <section aria-label={t("message")} className="panel sticky top-[60px] z-10 mb-3 p-3 shadow-sm">
         <div className="mb-2 flex min-h-[38px] flex-wrap items-center gap-1.5">
           {tokens.length ? (
@@ -293,9 +294,8 @@ export default function Speak() {
         </section>
       ) : null}
 
-      <div
+      <nav
         className="mb-2 flex gap-1.5 overflow-x-auto pb-1"
-        role="tablist"
         aria-label={t("choosePicture")}
       >
         {CATEGORY_ORDER.map(cat => {
@@ -305,8 +305,7 @@ export default function Speak() {
               key={cat}
               type="button"
               data-scan
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               onClick={() => setCategory(cat)}
               className={`btn shrink-0 px-3 text-sm ${active ? "btn-primary" : ""}`}
             >
@@ -318,8 +317,7 @@ export default function Speak() {
           <button
             type="button"
             data-scan
-            role="tab"
-            aria-selected={category === "packs"}
+            aria-pressed={category === "packs"}
             onClick={() => setCategory("packs")}
             className={`btn shrink-0 px-3 text-sm ${category === "packs" ? "btn-primary" : ""}`}
           >
@@ -330,8 +328,7 @@ export default function Speak() {
           <button
             type="button"
             data-scan
-            role="tab"
-            aria-selected={category === "gestures"}
+            aria-pressed={category === "gestures"}
             onClick={() => setCategory("gestures")}
             className={`btn shrink-0 px-3 text-sm ${category === "gestures" ? "btn-primary" : ""}`}
           >
@@ -342,15 +339,14 @@ export default function Speak() {
           <button
             type="button"
             data-scan
-            role="tab"
-            aria-selected={category === "shortcuts"}
+            aria-pressed={category === "shortcuts"}
             onClick={() => setCategory("shortcuts")}
             className={`btn shrink-0 px-3 text-sm ${category === "shortcuts" ? "btn-primary" : ""}`}
           >
             {t("addShortcut")}
           </button>
         ) : null}
-      </div>
+      </nav>
 
       {category === "packs" ? (
         <section aria-label={t("situationPacks")}>

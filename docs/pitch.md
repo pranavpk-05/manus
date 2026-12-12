@@ -48,7 +48,7 @@ And it is honest. When the AI cannot help, it says so and gives you the board. T
 
 **[2:10 — What is real]**
 
-"Everything you just saw is running: a real vision model, real speech recognition, real Malayalam and Hindi speech, a tested sentence engine with twenty passing tests. It installs as an app and its core works offline."
+"Everything you just saw is running: a real vision model, real speech recognition, real Malayalam and Hindi speech, and a tested sentence engine backed by 59 passing tests. It installs as an app and its core works offline."
 
 **[2:25 — What is next, honestly]**
 

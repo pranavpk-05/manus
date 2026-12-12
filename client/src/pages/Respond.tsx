@@ -196,6 +196,7 @@ export default function Respond() {
 
   return (
     <AppShell title={t("respond")} wide>
+      <h1 className="sr-only">{t("respond")}</h1>
       {stage === "idle" ? (
         <div className="grid gap-3">
           <section className="panel flex flex-col items-center gap-4 p-6 text-center">

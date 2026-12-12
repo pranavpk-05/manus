@@ -161,6 +161,13 @@ const D: Dict = {
   languageHelp: ["The screen, the partner's speech and your spoken message can each use a different language.", "സ്ക്രീൻ, പങ്കാളിയുടെ സംസാരം, നിങ്ങളുടെ സംസാരം — ഇവയ്ക്ക് വെവ്വേറെ ഭാഷകൾ വയ്ക്കാം.", "स्क्रीन, साथी की बोली और आपका संदेश — तीनों की भाषा अलग हो सकती है."],
   lessonLanguage: ["Lesson language", "പാഠഭാഷ", "पाठ की भाषा"],
   scenes: ["My places", "എന്റെ സ്ഥലങ്ങൾ", "मेरी जगहें"],
+  noScenesYet: [
+    "No saved places yet. Make a talking picture and it will be kept here.",
+    "ഇതുവരെ സ്ഥലങ്ങളില്ല. ഒരു സംസാരിക്കുന്ന ചിത്രം ഉണ്ടാക്കിയാൽ അത് ഇവിടെ സൂക്ഷിക്കും.",
+    "अभी कोई जगह सहेजी नहीं गई. बोलती तस्वीर बनाइए, वह यहाँ रखी जाएगी.",
+  ],
+  thingsSaved: ["things saved", "വസ്തുക്കൾ സൂക്ഷിച്ചു", "चीज़ें सहेजी"],
+  removeScene: ["Remove this place", "ഈ സ്ഥലം നീക്കുക", "यह जगह हटाइए"],
   sceneMode: ["A familiar place", "പരിചിതമായ സ്ഥലം", "जानी-पहचानी जगह"],
   objectMode: ["An object", "ഒരു വസ്തു", "एक वस्तु"],
   buildScene: ["Make a talking picture", "സംസാരിക്കുന്ന ചിത്രം ഉണ്ടാക്കുക", "बोलती तस्वीर बनाइए"],
@@ -411,6 +418,24 @@ const D: Dict = {
     "छह नमूने रिकॉर्ड होने तक हाथ का आकार स्थिर रखिए। अलग रोशनी में फिर रिकॉर्ड करने से बेहतर होगा। अस्पष्ट या अनजाना इशारा नज़रअंदाज़ होता है।",
   ],
   gestureExperimental: ["Experimental. Confirm every recognised gesture.", "പരീക്ഷണാത്മകം. ഓരോ ആംഗ്യവും സ്ഥിരീകരിക്കുക.", "प्रायोगिक। हर इशारे की पुष्टि कीजिए।"],
+  sitHospital: ["Hospital visit", "ആശുപത്രി സന്ദർശനം", "अस्पताल जाना"],
+  sitHospitalHint: ["Waiting room, nurse, doctor, pain, tests", "കാത്തിരിപ്പ് മുറി, നഴ്സ്, ഡോക്ടർ, വേദന, പരിശോധനകൾ", "प्रतीक्षा कक्ष, नर्स, डॉक्टर, दर्द, जाँच"],
+  sitShopping: ["Shopping", "ഷോപ്പിംഗ്", "खरीदारी"],
+  sitShoppingHint: ["Finding items, prices, paying", "സാധനങ്ങൾ കണ്ടെത്തൽ, വില, പണം നൽകൽ", "सामान ढूँढना, दाम, भुगतान"],
+  sitRestaurant: ["Restaurant", "റെസ്റ്റോറന്റ്", "रेस्टोरेंट"],
+  sitRestaurantHint: ["Ordering, allergies, asking for the bill", "ഓർഡർ ചെയ്യൽ, അലർജികൾ, ബിൽ ചോദിക്കൽ", "ऑर्डर, एलर्जी, बिल माँगना"],
+  sitTravel: ["Travel", "യാത്ര", "यात्रा"],
+  sitTravelHint: ["Bus, train, airport, directions, delays", "ബസ്, ട്രെയിൻ, വിമാനത്താവളം, വഴി, കാലതാമസം", "बस, ट्रेन, हवाई अड्डा, रास्ता, देरी"],
+  sitClassroom: ["Classroom", "ക്ലാസ് മുറി", "कक्षा"],
+  sitClassroomHint: ["Asking for repetition, materials, a break", "ആവർത്തിക്കാൻ, സാമഗ്രികൾ, ഇടവേള ചോദിക്കൽ", "दोहराने, सामग्री, विराम के लिए कहना"],
+  sitSocial: ["Social", "സാമൂഹികം", "सामाजिक"],
+  sitSocialHint: ["Greetings, joining in, leaving politely", "അഭിവാദനം, കൂട്ടത്തിൽ ചേരൽ, മാന്യമായി പോകൽ", "अभिवादन, साथ जुड़ना, विनम्रता से जाना"],
+  deviceOnly: [
+    "EXPRESS keeps your words, photos and lessons on this device only.",
+    "നിങ്ങളുടെ വാക്കുകളും ഫോട്ടോകളും പാഠങ്ങളും EXPRESS ഈ ഉപകരണത്തിൽ മാത്രം സൂക്ഷിക്കുന്നു.",
+    "आपके शब्द, फ़ोटो और पाठ EXPRESS इसी डिवाइस पर रखता है।",
+  ],
+  wordsAvailable: ["{n} words available", "{n} വാക്കുകൾ ലഭ്യമാണ്", "{n} शब्द उपलब्ध हैं"],
 };
 
 export function t(key: keyof typeof D | string, lang: Lang): string {

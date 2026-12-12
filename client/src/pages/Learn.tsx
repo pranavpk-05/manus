@@ -383,6 +383,7 @@ export default function Learn() {
 
   return (
     <AppShell title={t("learn")} wide>
+      <h1 className="sr-only">{t("learn")}</h1>
       {error ? (
         <div className="panel mb-3 flex items-start justify-between gap-3 border-destructive/40 p-3" role="alert">
           <p className="text-sm font-medium">{error}</p>
@@ -445,7 +446,7 @@ export default function Learn() {
             <button
               type="button"
               data-scan
-              className="btn btn-primary"
+              className="btn btn-primary whitespace-normal text-center"
               onClick={() => void makePersonalLesson()}
               disabled={personalJob.busy || personalMutation.isPending || !settings.agentShareLearning}
             >
@@ -872,6 +873,9 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
       void recordAttempt(`lesson:${lesson.id}`, true);
       void speakText(t("correct"));
     } else {
+      // Tapping the same wrong tile again is not a new attempt; it only
+      // inflated the recorded practice count and repeated the feedback.
+      if (answerState.wrong.includes(index)) return;
       const wrong = [...answerState.wrong, index];
       setAnswerState({ choice: null, wrong });
       void recordAttempt(`lesson:${lesson.id}`, false);

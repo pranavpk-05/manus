@@ -165,6 +165,7 @@ export default function Show() {
 
   return (
     <AppShell title={t("show")} wide>
+      <h1 className="sr-only">{t("show")}</h1>
       {stage === "start" ? (
         <div className="grid gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -240,19 +241,19 @@ export default function Show() {
                       <span className="min-w-0">
                         <span className="block truncate text-base font-semibold">{saved.name}</span>
                         <span className="block text-xs text-muted-foreground">
-                          {saved.hotspots.length} · {t("scenes")}
+                          {saved.hotspots.length} {t("thingsSaved")}
                         </span>
                       </span>
                       <Map className="ml-auto h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     </button>
-                    <button type="button" data-scan className="btn btn-ghost" aria-label={`${t("deleteHotspot")}: ${saved.name}`} onClick={() => void removeScene(saved.id)}>
+                    <button type="button" data-scan className="btn btn-ghost" aria-label={`${t("removeScene")}: ${saved.name}`} onClick={() => void removeScene(saved.id)}>
                       <Trash2 className="h-5 w-5" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="panel p-4 text-center text-sm text-muted-foreground">{t("buildScene")}</p>
+              <p className="panel p-4 text-center text-sm text-muted-foreground">{t("noScenesYet")}</p>
             )}
           </section>
 

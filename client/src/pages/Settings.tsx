@@ -266,7 +266,8 @@ export default function Settings() {
   };
 
   return (
-    <AppShell title={t("caregiver")} wide>
+    <AppShell title={t("settings")} wide>
+      <h1 className="sr-only">{t("caregiver")}</h1>
       <Section title={t("language")} description={t("languageHelp")}>
         <ChoiceRow label={t("screenLanguage")} value={settings.interfaceLang} options={langOptions} onChange={value => updateSettings({ interfaceLang: value })} />
         <ChoiceRow label={t("speechLanguage")} value={settings.outputLang} options={langOptions} onChange={value => updateSettings({ outputLang: value })} />
@@ -398,13 +399,15 @@ export default function Settings() {
         <ChoiceRow
           label={t("situationPacks")}
           value={situation}
-          options={SITUATIONS.map(s => ({ value: s.id, label: s.label }))}
+          options={SITUATIONS.map(s => ({ value: s.id, label: t(`sit${s.id[0].toUpperCase()}${s.id.slice(1)}`) }))}
           onChange={value => {
             setSituation(value);
             setPackResult(null);
           }}
         />
-        <p className="mb-2 text-xs text-muted-foreground">{SITUATIONS.find(s => s.id === situation)?.hint}</p>
+        <p className="mb-2 text-xs text-muted-foreground">
+          {t(`sit${situation[0].toUpperCase()}${situation.slice(1)}Hint`)}
+        </p>
         <label htmlFor="situation-note" className="text-sm font-semibold">
           {t("somethingElse")}
         </label>
@@ -418,7 +421,7 @@ export default function Settings() {
         <button
           type="button"
           data-scan
-          className="btn btn-primary"
+          className="btn btn-primary whitespace-normal text-center"
           onClick={() => void makePack()}
           disabled={packJob.busy || packMutation.isPending || !settings.agentEnabled}
         >
@@ -476,7 +479,7 @@ export default function Settings() {
         <button
           type="button"
           data-scan
-          className="btn btn-primary"
+          className="btn btn-primary whitespace-normal text-center"
           onClick={() => void findShortcuts()}
           disabled={shortcutJob.busy || shortcutMutation.isPending || !settings.agentEnabled}
         >
@@ -643,7 +646,7 @@ export default function Settings() {
                 <button
                   type="button"
                   data-scan
-                  className="btn btn-ghost min-h-0 px-2 py-1 text-xs"
+                  className="btn btn-ghost min-h-11 px-2 py-1 text-xs"
                   onClick={() => void removeConcept(concept.id)}
                   aria-label={`${t("deleteWord")}: ${concept.labels[lang]}`}
                 >
@@ -680,6 +683,7 @@ export default function Settings() {
             ref={fileRef}
             type="file"
             accept="image/*"
+            aria-label={t("choosePhoto")}
             className="sr-only"
             tabIndex={-1}
             onChange={async event => {
@@ -753,7 +757,7 @@ export default function Settings() {
           )}
         </div>
         <p className="mt-3 text-xs text-muted-foreground">
-          EXPRESS keeps your words, photos and lessons on this device only. {allConcepts.length} words available.
+          {t("deviceOnly")} {t("wordsAvailable").replace("{n}", String(allConcepts.length))}
         </p>
       </Section>
     </AppShell>
