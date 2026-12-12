@@ -84,6 +84,8 @@ const D: Dict = {
   pasteHere: ["Paste the lesson text here", "പാഠം ഇവിടെ ഒട്ടിക്കുക", "पाठ यहाँ चिपकाइए"],
   makeLesson: ["Make a lesson", "പാഠം ഉണ്ടാക്കുക", "पाठ बनाइए"],
   makingLesson: ["Making your lesson…", "പാഠം തയ്യാറാക്കുന്നു…", "पाठ बना रहे हैं…"],
+  makingLessonLong: ["Still working. This can take a few more seconds.", "ഇപ്പോഴും തയ്യാറാക്കുന്നു. കുറച്ച് സെക്കൻഡ് കൂടി എടുത്തേക്കാം.", "अभी भी बना रहे हैं. कुछ सेकंड और लग सकते हैं."],
+  lessonTimeout: ["The lesson took too long, so we stopped. Please try again.", "പാഠം തയ്യാറാക്കാൻ വളരെ സമയമെടുത്തു, അതിനാൽ നിർത്തി. വീണ്ടും ശ്രമിക്കുക.", "पाठ बनाने में बहुत समय लगा, इसलिए रोक दिया. फिर कोशिश करें."],
   next: ["Next", "അടുത്തത്", "आगे"],
   prev: ["Before", "മുൻപത്തേത്", "पीछे"],
   listenAgain: ["Listen again", "വീണ്ടും കേൾക്കുക", "फिर सुनिए"],

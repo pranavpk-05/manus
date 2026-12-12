@@ -106,6 +106,9 @@ export default function Learn() {
   const [rehearsalPack, setRehearsalPack] = useState<SituationPack | null>(null);
   const [routineDraft, setRoutineDraft] = useState<Routine | null>(null);
   const [activeRoutine, setActiveRoutine] = useState<Routine | null>(null);
+  const [waitingLong, setWaitingLong] = useState(false);
+  // Ignore a late AI response after the person has gone back or started again.
+  const generationSeq = useRef(0);
   const pdfRef = useRef<HTMLInputElement | null>(null);
 
   const recognize = trpc.ai.recognize.useMutation();
@@ -125,17 +128,54 @@ export default function Learn() {
 
   const busy = lessonObject.isPending || lessonText.isPending || lessonPage.isPending || lessonTopic.isPending;
 
+  const cancelGeneration = () => {
+    generationSeq.current += 1;
+    setWaitingLong(false);
+    setMode("home");
+    lessonObject.reset();
+    lessonText.reset();
+    lessonPage.reset();
+    lessonTopic.reset();
+  };
+
+  useEffect(() => {
+    if (mode !== "generating") {
+      setWaitingLong(false);
+      return;
+    }
+    const slowTimer = window.setTimeout(() => setWaitingLong(true), 4_000);
+    const stopTimer = window.setTimeout(() => {
+      generationSeq.current += 1;
+      setWaitingLong(false);
+      lessonObject.reset();
+      lessonText.reset();
+      lessonPage.reset();
+      lessonTopic.reset();
+      setError(t("lessonTimeout"));
+      setMode("home");
+    }, 35_000);
+    return () => {
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(stopTimer);
+    };
+    // Mutation objects are stable; only a mode change should restart the clock.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, t]);
+
   useEffect(() => {
     const pending = window.sessionStorage.getItem("express:learn-object");
     if (!pending) return;
     window.sessionStorage.removeItem("express:learn-object");
     setSource("object");
     setSourceLabel(pending);
+    setError(null);
     setMode("generating");
+    const seq = ++generationSeq.current;
     lessonObject.mutate(
       { objectEn: pending, lang: outLang },
       {
         onSuccess: lesson => {
+          if (seq !== generationSeq.current) return;
           if (!lesson) {
             setError(t("aiUnavailable"));
             setMode("home");
@@ -147,6 +187,7 @@ export default function Learn() {
           setMode("player");
         },
         onError: err => {
+          if (seq !== generationSeq.current) return;
           setError(err.message || t("aiUnavailable"));
           setMode("home");
         },
@@ -204,11 +245,17 @@ export default function Learn() {
   const generateFromObject = (object: RecognizedObject) => {
     setSource("object");
     setSourceLabel(object.label_en);
+    setError(null);
     setMode("generating");
+    const seq = ++generationSeq.current;
     lessonObject.mutate(
       { objectEn: object.label_en, lang: outLang },
-      { onSuccess: lesson => finishGeneration(lesson, "object", object.label_en), onError: err => {
-        setError(err.message);
+      { onSuccess: lesson => {
+        if (seq !== generationSeq.current) return;
+        finishGeneration(lesson, "object", object.label_en);
+      }, onError: err => {
+        if (seq !== generationSeq.current) return;
+        setError(err.message || t("aiUnavailable"));
         setMode("home");
       } }
     );
@@ -216,11 +263,17 @@ export default function Learn() {
 
   const generateFromPage = (dataUrl: string) => {
     setPhoto(dataUrl);
+    setError(null);
     setMode("generating");
+    const seq = ++generationSeq.current;
     lessonPage.mutate(
       { image: dataUrl, lang: outLang },
-      { onSuccess: lesson => finishGeneration(lesson, "document", t("uploadPage")), onError: err => {
-        setError(err.message);
+      { onSuccess: lesson => {
+        if (seq !== generationSeq.current) return;
+        finishGeneration(lesson, "document", t("uploadPage"));
+      }, onError: err => {
+        if (seq !== generationSeq.current) return;
+        setError(err.message || t("aiUnavailable"));
         setMode("home");
       } }
     );
@@ -231,11 +284,17 @@ export default function Learn() {
       setError(t("emptyLesson"));
       return;
     }
+    setError(null);
     setMode("generating");
+    const seq = ++generationSeq.current;
     lessonText.mutate(
       { text: text.trim(), lang: outLang, title: sourceLabel },
-      { onSuccess: lesson => finishGeneration(lesson, "document", sourceLabel), onError: err => {
-        setError(err.message);
+      { onSuccess: lesson => {
+        if (seq !== generationSeq.current) return;
+        finishGeneration(lesson, "document", sourceLabel);
+      }, onError: err => {
+        if (seq !== generationSeq.current) return;
+        setError(err.message || t("aiUnavailable"));
         setMode("home");
       } }
     );
@@ -243,11 +302,17 @@ export default function Learn() {
 
   const generateFromTopic = (topic: (typeof LESSON_TOPICS)[number]) => {
     setSourceLabel(topic.labels[lang]);
+    setError(null);
     setMode("generating");
+    const seq = ++generationSeq.current;
     lessonTopic.mutate(
       { topic: topic.prompt, lang: outLang },
-      { onSuccess: lesson => finishGeneration(lesson, "topic", topic.labels[lang]), onError: err => {
-        setError(err.message);
+      { onSuccess: lesson => {
+        if (seq !== generationSeq.current) return;
+        finishGeneration(lesson, "topic", topic.labels[lang]);
+      }, onError: err => {
+        if (seq !== generationSeq.current) return;
+        setError(err.message || t("aiUnavailable"));
         setMode("home");
       } }
     );
@@ -791,10 +856,14 @@ export default function Learn() {
       {mode === "generating" || busy ? (
         <section className="panel flex flex-col items-center gap-3 p-8 text-center" role="status" aria-live="polite">
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[color-mix(in_oklab,var(--module-learn)_14%,transparent)] text-[var(--module-learn)]">
-            <Sparkles className="h-8 w-8" aria-hidden="true" />
+            <Sparkles className="h-8 w-8 animate-pulse" aria-hidden="true" />
           </span>
           <p className="text-lg font-bold">{t("makingLesson")}</p>
           {sourceLabel ? <p className="text-sm text-muted-foreground">{sourceLabel}</p> : null}
+          {waitingLong ? <p className="text-sm text-muted-foreground">{t("makingLessonLong")}</p> : null}
+          <button type="button" data-scan className="btn btn-lg" onClick={cancelGeneration}>
+            {t("back")}
+          </button>
         </section>
       ) : null}
     </AppShell>

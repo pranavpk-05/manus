@@ -17,7 +17,7 @@ export async function availableModels(): Promise<string[] | null> {
   return catalogPromise;
 }
 
-const TEXT_PREFERENCES = ["gpt-6-luna", "gemini-3.8-flash", "gpt-6-sol", "gemini-3-flash-preview"];
+const TEXT_PREFERENCES = ["gemini-3.8-flash", "gpt-6-luna", "gpt-5-nano", "gpt-6-sol", "gemini-3-flash-preview"];
 const VISION_PREFERENCES = ["gemini-3-flash-preview", "gemini-3.8-flash", "gpt-6-sol"];
 
 /** Choose a supported model, preferring fast instruction-following models. */
@@ -38,6 +38,8 @@ export type JsonCompletionOptions = {
   schema: Record<string, unknown>;
   kind?: "text" | "vision";
   maxTokens?: number;
+  /** Hard ceiling for the whole structured completion, including fallback attempt. */
+  timeoutMs?: number;
 };
 
 function extractJson(raw: string): string {
@@ -57,6 +59,7 @@ function extractJson(raw: string): string {
  * Returns parsed JSON or null so callers can fall back gracefully.
  */
 export async function completeJson<T>(options: JsonCompletionOptions): Promise<T | null> {
+  const deadline = Date.now() + (options.timeoutMs ?? 45_000);
   const model = await pickModel(options.kind ?? "text");
   const messages: Message[] = [
     { role: "system", content: options.system },
@@ -73,11 +76,20 @@ export async function completeJson<T>(options: JsonCompletionOptions): Promise<T
   ];
 
   for (const attempt of attempts) {
+    const remaining = deadline - Date.now();
+    // Leave the fallback strategy a real chance to run instead of starting a
+    // request that would be aborted almost immediately.
+    if (remaining < 2_000) break;
     try {
       const res = await invokeLLM({
         model: attempt.model,
         messages,
         maxTokens: options.maxTokens ?? 2200,
+        // Short interactive tasks do not need long deliberation. Keeping the
+        // effort low is the difference between a few seconds and a timeout.
+        reasoning: { effort: "low" },
+        timeoutMs: remaining,
+        retries: 0,
         ...(attempt.format ? { response_format: attempt.format } : {}),
       });
       const raw = res.choices?.[0]?.message?.content;

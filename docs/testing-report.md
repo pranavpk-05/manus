@@ -378,3 +378,36 @@ The detailed issue-by-issue report is `docs/qa-audit.md`. This section records t
 - Studio graph node *detail sentences* remain English in Malayalam/Hindi interfaces; surrounding labels are localized.
 - AI latency varies and must be allowed for in a live demo.
 - No clinical, WCAG-conformance or population-level claims are made.
+
+---
+
+## Learn reliability round — December 2026
+
+The reported symptom was `/learn` remaining on “Making your lesson…” after a topic was pressed. The live endpoint did return, but only after roughly 12–14 seconds, and the static screen offered no progress, no cancel path and no upper bound if the upstream call stalled.
+
+### Fixes
+
+- `invokeLLM` now accepts an abortable per-attempt timeout and an explicit retry budget; `completeJson` enforces a total deadline and uses low reasoning effort for short interactive work.
+- Lesson procedures have 20–30 second deadlines. Repeated everyday topics are cached in memory for six hours.
+- Gemini Flash is preferred for text completions; it produced the same structured lesson quality in the sampled runs with lower latency.
+- `Learn.tsx` shows an animated busy indicator, a second message after 4 seconds, a working Back button and a 35-second watchdog. A generation sequence guard ignores late responses after Back or a new request.
+
+### Actual results (production build, port 3010)
+
+| Check | Result |
+|---|---|
+| First “Colours around us” click | Lesson rendered in **7.7 s**; no console errors |
+| Second identical click | **0.006 s** from the server cache |
+| Full lesson | Stepped through 3 sections and the example, answered 2 activities with visible explanations, reached “Lesson finished” |
+| Vocabulary transfer | “Save these words” changed to “Saved to your words”; Red, Blue, Green and Yellow were saved |
+| Text lesson | **6.7 s**, 3 sections, 3 activities |
+| Object lesson | **7.7 s**, 3 sections, 2 activities |
+| Page-image lesson | **6.3 s**, read the generated textbook page and returned 3 sections |
+| Malayalam / Hindi topic | **7.5 s / 6.5 s**; titles, section text and vocabulary were in the requested language |
+| Progress and Back | Hint appeared after 4 s; Back returned to the topic picker |
+| Held request | Client stopped at **35.0 s**, showed “The lesson took too long, so we stopped. Please try again.” and restored the Learn home screen |
+| Regression | `pnpm check` clean; `pnpm test` **69/69**; `pnpm build` successful; simplify **5.7 s** and alternative explanation **5.6 s** |
+
+### Limitation
+
+The first uncached topic still depends on the AI proxy and took about 7.7 seconds in this sandbox. The demo should open the chosen lesson once before presenting or allow for that wait; it can no longer hang without feedback.

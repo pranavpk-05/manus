@@ -399,6 +399,7 @@ const LESSON_RULES = `Design an accessible learning activity for an adult learne
 - Write everything in ${"LANG"} (see below).
 - Keep each section to 1-2 short sentences. Concrete, familiar, respectful.
 - Each activity offers 2-3 picture-supported answer choices with exactly one correct answer; the question must be answerable from the explanation above it. Provide gentle feedback text that never says "wrong".
+- Use 3 to 5 short sections, 2 or 3 activities, and 4 to 6 vocabulary words. Do not pad the lesson.
 - Vocabulary lists the key words with English, Malayalam and Hindi labels.
 - Never use childish or patronising tone.`;
 
@@ -410,7 +411,8 @@ The learner photographed a real object: "${objectEn}". Teach what it is, what it
     content: "Write the lesson.",
     schemaName: "lesson",
     schema: lessonSchema(),
-    maxTokens: 3600,
+    maxTokens: 2800,
+    timeoutMs: 22_000,
   });
   return parseOrNull(LessonSchema, raw, "LessonSchema");
 }
@@ -429,6 +431,7 @@ Return JSON only.`,
     schemaName: "lesson",
     schema: lessonSchema(),
     maxTokens: 3000,
+    timeoutMs: 22_000,
   });
   return parseOrNull(LessonSchema, raw, "LessonSchema");
 }
@@ -471,12 +474,21 @@ Return JSON only.`,
     ],
     schemaName: "lesson",
     schema: lessonSchema(),
-    maxTokens: 3500,
+    maxTokens: 3200,
+    timeoutMs: 30_000,
   });
   return parseOrNull(LessonSchema, raw, "LessonSchema");
 }
 
+const TOPIC_LESSON_TTL_MS = 6 * 60 * 60 * 1000;
+const topicLessonCache = new Map<string, { at: number; lesson: LessonResult }>();
+
 export async function lessonFromTopic(topic: string, lang: Lang): Promise<LessonResult | null> {
+  const cacheKey = `${lang}:${topic}`;
+  const cached = topicLessonCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < TOPIC_LESSON_TTL_MS) return cached.lesson;
+  if (cached) topicLessonCache.delete(cacheKey);
+
   const raw = await completeJson({
     system: `${LESSON_RULES.replace("LANG", LANG_NAME[lang])}
 ${BASE_RULES.split("Rules that always apply:")[1] ?? ""}
@@ -484,9 +496,20 @@ The learner chose an everyday topic: "${topic}". Teach it with only widely accep
     content: "Write the lesson.",
     schemaName: "lesson",
     schema: lessonSchema(),
-    maxTokens: 3600,
+    maxTokens: 2400,
+    timeoutMs: 20_000,
   });
-  return parseOrNull(LessonSchema, raw, "LessonSchema");
+  const lesson = parseOrNull(LessonSchema, raw, "LessonSchema");
+  if (lesson) {
+    topicLessonCache.set(cacheKey, { at: Date.now(), lesson });
+    // Everyday topics are generic; keep this small and predictable.
+    while (topicLessonCache.size > 32) {
+      const oldest = topicLessonCache.keys().next().value;
+      if (oldest === undefined) break;
+      topicLessonCache.delete(oldest);
+    }
+  }
+  return lesson;
 }
 
 export async function sceneFromImage(imageDataUrl: string, lang: Lang): Promise<SceneResult | null> {
