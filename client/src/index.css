@@ -299,3 +299,24 @@ html[data-motion="reduced"] *::after {
     line-height: 1.5;
   }
 }
+
+/* Printing the communication passport: only the card is printed. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .passport-print,
+  .passport-print * {
+    visibility: visible;
+  }
+  .passport-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: none;
+    box-shadow: none;
+  }
+  @page {
+    margin: 12mm;
+  }
+}

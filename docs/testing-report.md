@@ -141,9 +141,11 @@ Starting checkpoint: commit `3b0ba6a`. The same sandbox and browser were used; e
 |---|---|---|
 | Focus fell to `<body>` after closing a message opened from a preview whose button unmounts | The overlay effect depended on the `closeOverlay` identity, so it re-ran while open and saved the dialog's own Close button as "previous focus" | Effect depends only on whether a message is open; saved trigger ignores elements inside the dialog; restore falls back to the first control in `<main>`. Retested: focus landed on "Listen again" inside `<main>` |
 
-### Not implemented: personal gestures (D)
+### Personal gestures (D) deferred in that round
 
 Gesture registration and recognition were **not** built. The request allowed D only if A–C were stable, and the remaining risks were not acceptable in this round: MediaPipe's wasm and model files would need to be vendored for offline use, camera permission and lighting vary widely on the devices this app targets, and no accuracy figure could be established without a real multi-session recording study. Documenting it as planned is more honest than shipping a recogniser whose error rate is unknown. It stays in `docs/roadmap.md`.
+
+(An experimental local version was added in the independence round below, once the wasm and model could be vendored.)
 
 ## Manus agent integration
 
@@ -162,6 +164,49 @@ In the browser (Settings, localhost:3000), with "Allow background agent tasks" o
 
 **Not yet demonstrated:** a live Manus task. The `MANUS_API_KEY` available in this sandbox is a forge.manus.ai proxy key; `GET https://api.manus.ai/v2/user.me` returns 401 with it, and no Manus API v2 key was available. The integration therefore remains "implemented and unit-tested against the documented API", not "demonstrated end to end", until a key is supplied and the three workflows are run for real. Credits were not spent and no task was created.
 
+## Independence round — rehearsal, routines, passport, gestures and fixes
+
+Starting checkpoint: tag `checkpoint-pre-agent-v2` (`1a8630f`), agent integration at `f7a3fa6`. Same sandbox, same browser, `pnpm dev` on port 3000, screen language Malayalam for the language test and English otherwise. Dates: 12 December 2026.
+
+### Automated tests
+
+`pnpm test` after this round: **10 files, 57 tests, all passing**; `pnpm check` passes. Two new files cover the rehearsal builder (`rehearsal.test.ts`) and the gesture normaliser/classifier (`gesture.test.ts`). The classifier tests train on synthetic landmark sets and test on unseen rotations and scales: accuracy above 90%, and an unrelated hand shape is rejected as unknown.
+
+### New features
+
+| Feature | What was run | Observed |
+|---|---|---|
+| Conversation rehearsal | LEARN → approved pack “Hospital visit (test)” → Start | 2 steps, each with three pack phrases; each phrase gives its own branch reply; no score; “Yes, that felt right” → finish summary; the same choice was offered first after Start again as “Your usual choice”; preference stored in IndexedDB `rehearsal` |
+| Daily routines | LEARN → template “My morning” → edit → save → play | 6 steps; Back disabled at step 1; Next, Skip and Repeat work; audio per step; finish summary; routine stored in IndexedDB `routines` and listed after reload |
+| Communication passport | Settings → “Open my card” with name “Asha” | Full-screen card showing name, preferred/other languages, two interaction preferences, privacy note and a Print button; no diagnosis field exists in the form, the data type or the card |
+| Personal gestures, assets | SPEAK → Personal gestures → Start camera | MediaPipe JS (213 KB), `vision_wasm_internal.wasm` (14.7 MB) and `hand_landmarker.task` (7.8 MB) all returned 200; the panel then reported “The camera is not available. The rest of the board still works.” |
+| Personal gestures, detection | Ran `HandLandmarker` in image mode on a real open-palm photo and on the app icon | Hand photo: 1 hand, handedness “Right”, 42 normalised features; icon: 0 hands. This exercises the same model, wasm and normaliser as the camera path |
+| Gestures toggle | Settings → Personal gestures (experimental) | Off by default; when on, a “Personal gestures” tab appears in SPEAK |
+
+### Fixes
+
+| Fix | What was run | Observed |
+|---|---|---|
+| Scanning reaches header and QuickBar | Enabled scanning in Settings | Back, Home, Language and Settings were highlighted in DOM order; all four Help/Yes/No/Stop buttons are scan targets (60 px high, fixed bottom bar) |
+| Dialog scanning scope | Opened the passport card while scanning | Only “Print” and “Close” received the highlight across 6 seconds; nothing behind the card was highlighted |
+| Interface vs output language | Screen Malayalam, spoken English, partner English; typed “Would you like tea or water?” | Question, answer choices and preview label in Malayalam; the preview's “Will say” line showed “I want tea.” in English |
+| Learning score inflation | Answered the circle activity with three rapid taps; answered the square activity wrong; answered the triangle activity correctly | Only one tile stayed selected; the stored lesson result was 2 of 3, not 4 or more |
+| Learning score, same-frame taps | Five clicks on the correct tile within one frame | Initially stored 3 of 3 because state had not re-rendered; added a ref guard, repeated the run and stored 2 of 3 as expected |
+| Stale AI suggestions | Built “I want”, asked for more ways, immediately added “Yes” | After the request finished, the board read “I want Yes — I want something.” and no suggestion panel appeared; the earlier request could not overwrite the newer board |
+| Rehearsal summary wording | Finished a rehearsal | Changed “2 Yes, that felt right” to “2 phrases felt right” (new `feltRightCount` key in all three languages) |
+| Passport background | Opened the card | Overlay is now fully opaque (`bg-background`) instead of 95% with a blur |
+
+### Not verified in this round
+
+- **Live camera gesture capture and recognition.** The sandbox has no camera. Training-sample capture, live classification and the confirmation dialog on a video stream were not exercised; only the model, wasm and normaliser were verified with a still photo.
+- **Real-world gesture accuracy.** The classifier was measured on synthetic landmarks only. Lighting, distance, skin tone, hand size and tremor are untested.
+- **Microphone paths** for RESPOND and conversation, as in earlier rounds.
+- **A live Manus agent task**, unchanged from the previous section.
+
+### Storage and data changes
+
+IndexedDB `express` is now version 5 with additional stores `routines`, `rehearsal`, `passport` and `gestures`. The export bundle is version 4 and adds routines, rehearsal preferences, the passport and the gesture profile; older bundles still import. Photos used in routines are stored as data URLs on the device only.
+
 ## What was not tested
 
 - **Camera capture** in a real browser with a physical camera. The sandbox has no camera; the file-upload path uses the same recognition pipeline, but permission handling and the live preview were only inspected in code.
@@ -172,7 +217,7 @@ In the browser (Settings, localhost:3000), with "Allow background agent tasks" o
 - **Installation on iOS and Android home screens.**
 - **Offline behaviour with a real network cut** (airplane mode / Wi-Fi off). The production server was stopped instead; the browser still had loopback access, so this exercises the service worker cache but not DNS or radio failures.
 - **Scene recognition on real rooms.** Only the pug test photo was used; hotspot accuracy in cluttered rooms is unknown.
-- **Gesture recognition**, because it was not implemented.
+- **Live gesture recognition.** MediaPipe loading, still-image hand detection and the synthetic classifier were verified; live camera capture, calibration on a person and real recognition accuracy were not.
 - **Load, concurrency and long sessions.**
 
 These gaps are the basis for the limitations in the README and for the roadmap.

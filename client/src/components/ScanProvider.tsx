@@ -26,7 +26,10 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     let index = 0;
     let timer = 0;
 
-    const scopeRoot = () => document.querySelector<HTMLElement>("[role='dialog'][aria-modal='true']") ?? document.querySelector<HTMLElement>("main") ?? document.body;
+    // A dialog owns the scan while it is open. Otherwise every marked control
+    // is in scope, including the header and the always-available QuickBar —
+    // previously only <main> was scanned, so Help/Yes/No/Stop were unreachable.
+    const scopeRoot = () => document.querySelector<HTMLElement>("[role='dialog'][aria-modal='true']") ?? document.body;
 
     const collect = () =>
       Array.from(scopeRoot().querySelectorAll<HTMLElement>("[data-scan]:not([disabled]):not([aria-disabled='true'])")).filter(el => {

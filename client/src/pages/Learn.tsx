@@ -6,8 +6,12 @@ import {
   Check,
   ChevronRight,
   FileText,
+  Footprints,
   GraduationCap,
   ImagePlus,
+  MessageCircle,
+  Pencil,
+  Play,
   Sparkles,
   Trash2,
   Volume2,
@@ -19,17 +23,43 @@ import { AppShell } from "../components/AppShell";
 import { AgentStatus } from "../components/AgentStatus";
 import { CameraCapture } from "../components/CameraCapture";
 import { ConceptIcon } from "../components/ConceptIcon";
+import { RehearsalPlayer } from "../components/RehearsalPlayer";
+import { RoutineEditor } from "../components/RoutineEditor";
+import { RoutinePlayer } from "../components/RoutinePlayer";
 import { fileToDataUrl } from "../lib/image";
 import { isFinished, lessonStepCount, nextStep, previousStep } from "../lib/lesson";
 import { LESSON_TOPICS, guessIcon } from "../lib/concepts";
 import { extractPdfText } from "../lib/pdf";
+import { ROUTINE_TEMPLATES, templateToRoutine } from "../lib/routines";
 import { trpc } from "../lib/trpc";
 import { cacheAgentResult, readAgentCache } from "../lib/storage";
 import { useAgentJob } from "../lib/useAgentJob";
-import type { AgentLessonResult, Concept, Lesson, LessonActivity, RecognizeResult, RecognizedObject, SavedLesson } from "../lib/types";
+import type {
+  AgentLessonResult,
+  Concept,
+  Lesson,
+  LessonActivity,
+  RecognizeResult,
+  RecognizedObject,
+  Routine,
+  SavedLesson,
+  SituationPack,
+} from "../lib/types";
 import { useApp } from "../state/AppState";
 
-type Mode = "home" | "camera" | "analyzing" | "objects" | "generating" | "doc" | "pageCamera" | "text" | "player";
+type Mode =
+  | "home"
+  | "camera"
+  | "analyzing"
+  | "objects"
+  | "generating"
+  | "doc"
+  | "pageCamera"
+  | "text"
+  | "player"
+  | "rehearsal"
+  | "routineEdit"
+  | "routinePlayer";
 
 function makeSavedLesson(lesson: Lesson, lang: SavedLesson["lang"], source: SavedLesson["source"], sourceLabel?: string): SavedLesson {
   return {
@@ -43,8 +73,25 @@ function makeSavedLesson(lesson: Lesson, lang: SavedLesson["lang"], source: Save
 }
 
 export default function Learn() {
-  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText, dueProgress, recordAttempt, allConcepts, progress, customConcepts, settings } =
-    useApp();
+  const {
+    t,
+    lang,
+    outLang,
+    lessons,
+    addLesson,
+    removeLesson,
+    speakText,
+    dueProgress,
+    recordAttempt,
+    allConcepts,
+    progress,
+    customConcepts,
+    settings,
+    packs,
+    routines,
+    saveRoutine,
+    removeRoutine,
+  } = useApp();
   const [, navigate] = useLocation();
   const [mode, setMode] = useState<Mode>("home");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -56,6 +103,9 @@ export default function Learn() {
   const [error, setError] = useState<string | null>(null);
   const [personal, setPersonal] = useState<AgentLessonResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
+  const [rehearsalPack, setRehearsalPack] = useState<SituationPack | null>(null);
+  const [routineDraft, setRoutineDraft] = useState<Routine | null>(null);
+  const [activeRoutine, setActiveRoutine] = useState<Routine | null>(null);
   const pdfRef = useRef<HTMLInputElement | null>(null);
 
   const recognize = trpc.ai.recognize.useMutation();
@@ -276,6 +326,45 @@ export default function Learn() {
     }
   };
 
+  if (mode === "rehearsal" && rehearsalPack) {
+    return (
+      <RehearsalPlayer
+        pack={rehearsalPack}
+        onExit={() => {
+          setRehearsalPack(null);
+          setMode("home");
+        }}
+      />
+    );
+  }
+
+  if (mode === "routineEdit" && routineDraft) {
+    return (
+      <RoutineEditor
+        routine={routineDraft}
+        onSave={async saved => {
+          await saveRoutine(saved);
+          setActiveRoutine(saved);
+          setMode("routinePlayer");
+        }}
+        onCancel={() => setMode("home")}
+      />
+    );
+  }
+
+  if (mode === "routinePlayer" && activeRoutine) {
+    return (
+      <RoutinePlayer
+        routine={activeRoutine}
+        onExit={() => setMode("home")}
+        onEdit={() => {
+          setRoutineDraft(activeRoutine);
+          setMode("routineEdit");
+        }}
+      />
+    );
+  }
+
   if (mode === "player" && active) {
     return (
       <LessonPlayer
@@ -427,6 +516,109 @@ export default function Learn() {
                 </div>
               </div>
             ) : null}
+          </section>
+
+          <section aria-label={t("conversationRehearsal")} className="panel p-4">
+            <h2 className="text-lg font-bold">{t("conversationRehearsal")}</h2>
+            <p className="mb-2 text-sm text-muted-foreground">{t("rehearsalHelp")}</p>
+            {packs.length ? (
+              <div className="grid gap-2">
+                {packs.map(pack => (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    data-scan
+                    className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-left hover:border-primary hover:bg-accent"
+                    onClick={() => {
+                      setRehearsalPack(pack);
+                      setMode("rehearsal");
+                    }}
+                  >
+                    <MessageCircle className="h-7 w-7 shrink-0 text-[var(--module-learn)]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base font-semibold">{pack.title}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t("practise")} · {pack.practice.length || pack.likelyQuestions.length}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">{t("noPacksForRehearsal")}</p>
+            )}
+          </section>
+
+          <section aria-label={t("dailyRoutines")} className="panel p-4">
+            <h2 className="text-lg font-bold">{t("dailyRoutines")}</h2>
+            <p className="mb-2 text-sm text-muted-foreground">{t("dailyRoutinesHelp")}</p>
+            {routines.length ? (
+              <div className="grid gap-2">
+                {routines.map(routine => (
+                  <div key={routine.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2">
+                    <button
+                      type="button"
+                      data-scan
+                      className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-2 text-left hover:bg-accent"
+                      onClick={() => {
+                        setActiveRoutine(routine);
+                        setMode("routinePlayer");
+                      }}
+                    >
+                      <Footprints className="h-6 w-6 shrink-0 text-[var(--module-learn)]" aria-hidden="true" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-base font-semibold">{routine.title}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {routine.steps.length} {t("steps")}
+                        </span>
+                      </span>
+                      <Play className="ml-auto h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-scan
+                      className="btn btn-ghost"
+                      aria-label={`${t("editRoutine")}: ${routine.title}`}
+                      onClick={() => {
+                        setRoutineDraft(routine);
+                        setMode("routineEdit");
+                      }}
+                    >
+                      <Pencil className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      data-scan
+                      className="btn btn-ghost"
+                      aria-label={`${t("deleteWord")}: ${routine.title}`}
+                      onClick={() => void removeRoutine(routine.id)}
+                    >
+                      <Trash2 className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">{t("noRoutines")}</p>
+            )}
+            <h3 className="mb-1.5 mt-3 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("routineTemplates")}</h3>
+            <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+              {ROUTINE_TEMPLATES.map(template => (
+                <button
+                  key={template.id}
+                  type="button"
+                  data-scan
+                  className="tile"
+                  onClick={() => {
+                    setRoutineDraft(templateToRoutine(template));
+                    setMode("routineEdit");
+                  }}
+                >
+                  <ConceptIcon icon={template.icon} className="tile-icon" />
+                  <span className="tile-label">{template.title}</span>
+                </button>
+              ))}
+            </div>
           </section>
 
           <section aria-label={t("savedLessons")}>
@@ -617,6 +809,9 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
   const [answerState, setAnswerState] = useState<{ choice: number | null; wrong: number[] }>({ choice: null, wrong: [] });
   const [savedWords, setSavedWords] = useState(false);
   const [correctCount, setCorrectCount] = useState(0);
+  // State updates are asynchronous, so rapid taps in one frame could all see an
+  // empty choice. A ref closes that gap: one activity takes one answer.
+  const answeredRef = useRef(false);
   const [extra, setExtra] = useState<{ style: "visual" | "audio"; text: string } | null>(null);
   const [extraError, setExtraError] = useState<string | null>(null);
   const explain = trpc.ai.explain.useMutation();
@@ -632,6 +827,7 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
 
   useEffect(() => {
     setAnswerState({ choice: null, wrong: [] });
+    answeredRef.current = false;
     setExtra(null);
     setExtraError(null);
   }, [step]);
@@ -666,7 +862,11 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
 
   const chooseAnswer = (index: number) => {
     if (!activity) return;
+    // One answer per activity. Without this guard, tapping the correct tile
+    // again counted another correct answer and inflated the score.
+    if (answerState.choice !== null || answeredRef.current) return;
     if (activity.options[index].correct) {
+      answeredRef.current = true;
       setAnswerState({ choice: index, wrong: answerState.wrong });
       setCorrectCount(count => Math.min(lesson.activities.length, count + 1));
       void recordAttempt(`lesson:${lesson.id}`, true);

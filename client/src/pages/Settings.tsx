@@ -4,7 +4,9 @@ import { AppShell } from "../components/AppShell";
 import { AgentStatus } from "../components/AgentStatus";
 import { PackPreview, ShortcutPreview } from "../components/AgentPreviews";
 import { ConceptIcon } from "../components/ConceptIcon";
+import { PassportCard } from "../components/PassportCard";
 import { fileToDataUrl } from "../lib/image";
+import { ASSISTANCE_OPTIONS, INTERACTION_OPTIONS } from "../lib/passport";
 import { trpc } from "../lib/trpc";
 import { cacheAgentResult, exportData, readAgentCache } from "../lib/storage";
 import { useAgentJob } from "../lib/useAgentJob";
@@ -107,6 +109,8 @@ export default function Settings() {
     removeShortcut,
     progress,
     usage,
+    passport,
+    updatePassport,
   } = useApp();
   const [confirmClear, setConfirmClear] = useState(false);
   const [newName, setNewName] = useState("");
@@ -126,6 +130,7 @@ export default function Settings() {
   const [shortcutResult, setShortcutResult] = useState<AgentShortcutResult | null>(null);
   const [agentError, setAgentError] = useState<string | null>(null);
   const [agentSaved, setAgentSaved] = useState<string | null>(null);
+  const [passportOpen, setPassportOpen] = useState(false);
 
   useEffect(() => {
     if (packJob.job?.status === "done" && packJob.job.result) {
@@ -141,6 +146,9 @@ export default function Settings() {
   }, [shortcutJob.job]);
 
   const langOptions = LANGS.map(value => ({ value: value as Lang, label: LANG_NAMES[value] }));
+
+  const toggleList = (list: string[], id: string): string[] =>
+    list.includes(id) ? list.filter(item => item !== id) : [...list, id];
 
   const downloadExport = async () => {
     const bundle = await exportData(settings);
@@ -348,6 +356,14 @@ export default function Settings() {
         />
       </Section>
 
+      <Section title={t("experimentalGestures")} description={t("experimentalGesturesHelp")}>
+        <Toggle
+          label={t("experimentalGestures")}
+          checked={settings.gestureEnabled}
+          onChange={value => updateSettings({ gestureEnabled: value })}
+        />
+      </Section>
+
       <Section title={t("agent")} description={t("agentHelp")}>
         <p className="mb-2 text-sm font-semibold" role="status">
           {agentStatus.data?.configured
@@ -507,6 +523,116 @@ export default function Settings() {
         ) : null}
       </Section>
 
+      <Section title={t("passport")} description={t("passportHelp")}>
+        <div className="grid gap-3">
+          <label className="text-sm font-semibold">
+            {t("passportName")}
+            <input
+              type="text"
+              value={passport.name}
+              onChange={event => void updatePassport({ name: event.target.value })}
+              className="mt-1 w-full rounded-xl border border-input bg-card px-3 py-3 text-base"
+              autoComplete="name"
+            />
+          </label>
+
+          <ChoiceRow
+            label={t("preferredLanguage")}
+            value={passport.preferredLang}
+            options={langOptions}
+            onChange={value => void updatePassport({ preferredLang: value })}
+          />
+
+          <div>
+            <p className="mb-1 text-sm font-semibold">{t("alsoUnderstand")}</p>
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t("alsoUnderstand")}>
+              {LANGS.map(code => (
+                <button
+                  key={code}
+                  type="button"
+                  data-scan
+                  aria-pressed={passport.otherLangs.includes(code)}
+                  className={`btn ${passport.otherLangs.includes(code) ? "btn-primary" : ""}`}
+                  onClick={() => void updatePassport({ otherLangs: toggleList(passport.otherLangs, code) as Lang[] })}
+                >
+                  {LANG_NAMES[code]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-sm font-semibold">{t("howToTalk")}</p>
+            <div className="grid gap-2">
+              {INTERACTION_OPTIONS.map(option => (
+                <button
+                  key={option.id}
+                  type="button"
+                  data-scan
+                  aria-pressed={passport.interaction.includes(option.id)}
+                  className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 text-left text-sm font-semibold ${
+                    passport.interaction.includes(option.id) ? "border-primary" : ""
+                  }`}
+                  onClick={() => void updatePassport({ interaction: toggleList(passport.interaction, option.id) })}
+                >
+                  <span>{option.labels[lang]}</span>
+                  <span className="text-primary">{passport.interaction.includes(option.id) ? "✓" : ""}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-sm font-semibold">{t("pleaseHelpMe")}</p>
+            <div className="grid gap-2">
+              {ASSISTANCE_OPTIONS.map(option => (
+                <button
+                  key={option.id}
+                  type="button"
+                  data-scan
+                  aria-pressed={passport.assistance.includes(option.id)}
+                  className={`flex min-h-[48px] items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 text-left text-sm font-semibold ${
+                    passport.assistance.includes(option.id) ? "border-primary" : ""
+                  }`}
+                  onClick={() => void updatePassport({ assistance: toggleList(passport.assistance, option.id) })}
+                >
+                  <span>{option.labels[lang]}</span>
+                  <span className="text-primary">{passport.assistance.includes(option.id) ? "✓" : ""}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="text-sm font-semibold">
+              {t("contactName")}
+              <input
+                type="text"
+                value={passport.contactName}
+                onChange={event => void updatePassport({ contactName: event.target.value })}
+                className="mt-1 w-full rounded-xl border border-input bg-card px-3 py-3 text-base"
+              />
+            </label>
+            <label className="text-sm font-semibold">
+              {t("contactPhone")}
+              <input
+                type="tel"
+                value={passport.contactPhone}
+                onChange={event => void updatePassport({ contactPhone: event.target.value })}
+                className="mt-1 w-full rounded-xl border border-input bg-card px-3 py-3 text-base"
+                inputMode="tel"
+              />
+            </label>
+          </div>
+
+          <button type="button" data-scan className="btn btn-primary btn-lg" onClick={() => setPassportOpen(true)}>
+            <Download className="h-5 w-5" aria-hidden="true" />
+            {t("openPassport")}
+          </button>
+          <p className="text-xs text-muted-foreground">{t("noDiagnosisNote")}</p>
+        </div>
+      </Section>
+
       <Section title={t("myWords")} description={t("customWordHelp")}>
         {customConcepts.length ? (
           <div className="mb-3 grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
@@ -590,6 +716,8 @@ export default function Settings() {
           </ul>
         </Section>
       ) : null}
+
+      <PassportCard open={passportOpen} onClose={() => setPassportOpen(false)} />
 
       <Section title={t("exportData")}>
         <div className="grid gap-2 sm:grid-cols-2">

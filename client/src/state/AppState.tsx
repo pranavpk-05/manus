@@ -9,39 +9,52 @@ import {
   deleteScene,
   deleteShortcut,
   loadConcepts,
+  loadGestureProfile,
   loadLessons,
   loadPacks,
+  loadPassport,
   loadProgress,
+  loadRehearsalPrefs,
   loadResults,
+  loadRoutines,
   loadScenes,
   loadShortcuts,
   loadSettings,
   loadUsage,
   logUsage,
   saveConcept,
+  saveGestureProfile,
   saveLesson,
   savePack,
+  savePassport,
   saveProgress,
+  saveRehearsalPref,
   saveResult,
+  saveRoutine,
   saveScene,
   saveShortcut,
   saveSettings,
+  deleteRoutine,
 } from "../lib/storage";
 import { onSpeakingChange, speak as speakText, stopSpeaking } from "../lib/speech";
 import { nextSchedule } from "../lib/progress";
 import type {
   Concept,
   ConceptProgress,
+  GestureProfile,
   Lang,
   LessonResultRecord,
+  Passport,
   PhraseShortcut,
+  RehearsalPreference,
+  Routine,
   SavedLesson,
   SavedScene,
   Settings,
   SituationPack,
   UsageEvent,
 } from "../lib/types";
-import { DEFAULT_SETTINGS } from "../lib/types";
+import { DEFAULT_PASSPORT, DEFAULT_SETTINGS } from "../lib/types";
 
 interface AppStateValue {
   settings: Settings;
@@ -85,6 +98,15 @@ interface AppStateValue {
   shortcuts: PhraseShortcut[];
   addShortcut: (shortcut: PhraseShortcut) => Promise<void>;
   removeShortcut: (id: string) => Promise<void>;
+  routines: Routine[];
+  saveRoutine: (routine: Routine) => Promise<void>;
+  removeRoutine: (id: string) => Promise<void>;
+  passport: Passport;
+  updatePassport: (patch: Partial<Passport>) => Promise<void>;
+  rehearsalPrefs: RehearsalPreference[];
+  recordRehearsalChoice: (packId: string, stepIndex: number, optionId: string) => Promise<void>;
+  gestureProfile: GestureProfile | null;
+  saveGestures: (profile: GestureProfile) => Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateValue | null>(null);
@@ -99,17 +121,37 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [results, setResults] = useState<LessonResultRecord[]>([]);
   const [packs, setPacks] = useState<SituationPack[]>([]);
   const [shortcuts, setShortcuts] = useState<PhraseShortcut[]>([]);
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [passport, setPassport] = useState<Passport>(DEFAULT_PASSPORT);
+  const [rehearsalPrefs, setRehearsalPrefs] = useState<RehearsalPreference[]>([]);
+  const [gestureProfile, setGestureProfile] = useState<GestureProfile | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [overlayText, setOverlayText] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
   const [ready, setReady] = useState(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const passportRef = useRef(passport);
+  passportRef.current = passport;
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [stored, concepts, savedLessons, events, savedScenes, savedProgress, savedResults, savedPacks, savedShortcuts] = await Promise.all([
+      const [
+        stored,
+        concepts,
+        savedLessons,
+        events,
+        savedScenes,
+        savedProgress,
+        savedResults,
+        savedPacks,
+        savedShortcuts,
+        savedRoutines,
+        savedPassport,
+        savedRehearsal,
+        savedGestures,
+      ] = await Promise.all([
         loadSettings(),
         loadConcepts(),
         loadLessons(),
@@ -119,6 +161,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         loadResults(),
         loadPacks(),
         loadShortcuts(),
+        loadRoutines(),
+        loadPassport(),
+        loadRehearsalPrefs(),
+        loadGestureProfile(),
       ]);
       if (cancelled) return;
       setSettings(stored);
@@ -130,6 +176,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setResults(savedResults);
       setPacks(savedPacks);
       setShortcuts(savedShortcuts);
+      setRoutines(savedRoutines);
+      setPassport(savedPassport);
+      setRehearsalPrefs(savedRehearsal);
+      setGestureProfile(savedGestures);
       setReady(true);
     })();
     return () => {
@@ -329,6 +379,40 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setShortcuts(prev => prev.filter(s => s.id !== id));
   }, []);
 
+  const addRoutine = useCallback(async (routine: Routine) => {
+    await saveRoutine(routine);
+    setRoutines(prev => [routine, ...prev.filter(r => r.id !== routine.id)]);
+  }, []);
+
+  const removeRoutine = useCallback(async (id: string) => {
+    await deleteRoutine(id);
+    setRoutines(prev => prev.filter(r => r.id !== id));
+  }, []);
+
+  const updatePassport = useCallback(async (patch: Partial<Passport>) => {
+    const next: Passport = { ...passportRef.current, ...patch, updatedAt: Date.now() };
+    passportRef.current = next;
+    setPassport(next);
+    await savePassport(next);
+  }, []);
+
+  const recordRehearsalChoice = useCallback(async (packId: string, stepIndex: number, optionId: string) => {
+    const pref: RehearsalPreference = {
+      id: `${packId}:${stepIndex}`,
+      packId,
+      stepIndex,
+      optionId,
+      at: Date.now(),
+    };
+    await saveRehearsalPref(pref);
+    setRehearsalPrefs(prev => [...prev.filter(p => p.id !== pref.id), pref]);
+  }, []);
+
+  const saveGestures = useCallback(async (profile: GestureProfile) => {
+    await saveGestureProfile(profile);
+    setGestureProfile(profile);
+  }, []);
+
   const clearEverything = useCallback(async () => {
     await clearAllData();
     setCustomConcepts([]);
@@ -339,6 +423,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setResults([]);
     setPacks([]);
     setShortcuts([]);
+    setRoutines([]);
+    setPassport(DEFAULT_PASSPORT);
+    setRehearsalPrefs([]);
+    setGestureProfile(null);
     setSettings(DEFAULT_SETTINGS);
   }, []);
 
@@ -386,6 +474,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     shortcuts,
     addShortcut,
     removeShortcut,
+    routines,
+    saveRoutine: addRoutine,
+    removeRoutine,
+    passport,
+    updatePassport,
+    rehearsalPrefs,
+    recordRehearsalChoice,
+    gestureProfile,
+    saveGestures,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

@@ -139,6 +139,8 @@ export interface Settings {
   agentEnabled: boolean;
   /** Consent to send learning counts (no photos or conversations) to the agent. */
   agentShareLearning: boolean;
+  /** Optional personal gesture recognition (experimental, camera, local only). */
+  gestureEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -159,6 +161,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scanAutoSpeak: false,
   agentEnabled: false,
   agentShareLearning: false,
+  gestureEnabled: false,
 };
 
 export interface UsageEvent {
@@ -315,3 +318,95 @@ export interface AgentJob {
   errorCode?: string;
   cached?: boolean;
 }
+
+/* ------------------------------ Daily routines ------------------------------ */
+
+export interface RoutineStep {
+  id: string;
+  text: Labels;
+  icon: string;
+  /** Personal photograph (data URL) shown above the step. */
+  photo?: string;
+}
+
+export interface Routine {
+  id: string;
+  title: string;
+  icon: string;
+  /** Where the routine came from, for honest labelling. */
+  source: "template" | "personal";
+  steps: RoutineStep[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/* --------------------------- Conversation rehearsal --------------------------- */
+
+export interface RehearsalOption {
+  id: string;
+  /** Label in the interface language. */
+  label: Labels;
+  /** Exact wording spoken in the output language. */
+  phrase: Labels;
+  icon: string;
+  /** What the practice partner says next on this branch. */
+  reply: Labels;
+}
+
+export interface RehearsalStep {
+  id: string;
+  /** What the practice partner says at this point. */
+  partner: Labels;
+  options: RehearsalOption[];
+}
+
+export interface RehearsalPreference {
+  /** `${packId}:${stepIndex}` */
+  id: string;
+  packId: string;
+  stepIndex: number;
+  optionId: string;
+  at: number;
+}
+
+/* --------------------------- Communication passport --------------------------- */
+
+export interface Passport {
+  name: string;
+  preferredLang: Lang;
+  otherLangs: Lang[];
+  /** Interaction method ids; rendered with translated labels. */
+  interaction: string[];
+  assistance: string[];
+  contactName: string;
+  contactPhone: string;
+  updatedAt: number;
+}
+
+/* --------------------------- Personal gestures --------------------------- */
+
+export interface GestureDefinition {
+  id: string;
+  name: string;
+  /** Exact phrase spoken after the person confirms the recognised gesture. */
+  phrase: string;
+  /** Normalised 42-number landmark vectors recorded by the person. */
+  samples: number[][];
+}
+
+export interface GestureProfile {
+  gestures: GestureDefinition[];
+  threshold: number;
+  updatedAt: number;
+}
+
+export const DEFAULT_PASSPORT: Passport = {
+  name: "",
+  preferredLang: "en",
+  otherLangs: [],
+  interaction: ["app", "time"],
+  assistance: [],
+  contactName: "",
+  contactPhone: "",
+  updatedAt: 0,
+};

@@ -43,8 +43,12 @@ export default function Show() {
 
   const recognize = trpc.ai.recognize.useMutation();
   const scene = trpc.ai.scene.useMutation();
+  // Photo analysis replies can arrive out of order; only the newest counts.
+  const analyzeSeq = useRef(0);
+  const sceneSeq = useRef(0);
 
   const analyze = (dataUrl: string) => {
+    const seq = ++analyzeSeq.current;
     setPhoto(dataUrl);
     setStage("analyzing");
     setError(null);
@@ -54,6 +58,7 @@ export default function Show() {
       { image: dataUrl, lang: outLang },
       {
         onSuccess: data => {
+          if (seq !== analyzeSeq.current) return;
           if (!data) {
             setError(t("aiUnavailable"));
             setStage("error");
@@ -64,6 +69,7 @@ export default function Show() {
           setStage("result");
         },
         onError: err => {
+          if (seq !== analyzeSeq.current) return;
           setError(err.message || t("aiUnavailable"));
           setStage("error");
         },
@@ -82,6 +88,7 @@ export default function Show() {
   };
 
   const analyzeScene = (dataUrl: string) => {
+    const seq = ++sceneSeq.current;
     setScenePhoto(dataUrl);
     setStage("sceneAnalyzing");
     setError(null);
@@ -89,6 +96,7 @@ export default function Show() {
       { image: dataUrl, lang: outLang },
       {
         onSuccess: data => {
+          if (seq !== sceneSeq.current) return;
           const hotspots: SceneHotspot[] = (data?.hotspots ?? []).map((spot, index) => ({
             id: `ai-${Date.now().toString(36)}-${index}`,
             ...normalizeBox(spot.box),
@@ -102,6 +110,7 @@ export default function Show() {
           setStage("sceneEdit");
         },
         onError: err => {
+          if (seq !== sceneSeq.current) return;
           // Manual correction is always available, so a failure opens an empty editor.
           setSceneDraft([]);
           setError(err.message || t("aiUnavailable"));

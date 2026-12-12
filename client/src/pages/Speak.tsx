@@ -1,7 +1,8 @@
 import { ArrowLeft, Sparkles, Trash2, Volume2, Wand2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "../components/AppShell";
 import { ConceptIcon } from "../components/ConceptIcon";
+import { GesturePanel } from "../components/GesturePanel";
 import { MessagePreview } from "../components/MessagePreview";
 import { ConceptTile, OptionTile } from "../components/Tiles";
 import { CATEGORY_ORDER } from "../lib/concepts";
@@ -10,7 +11,7 @@ import { trpc } from "../lib/trpc";
 import type { Concept, ConceptCategory, Labels, MessageOption } from "../lib/types";
 import { useApp } from "../state/AppState";
 
-type BoardTab = ConceptCategory | "packs" | "shortcuts";
+type BoardTab = ConceptCategory | "packs" | "shortcuts" | "gestures";
 
 const CLARIFY_QUESTIONS: Record<string, [string, string, string]> = {
   pain: ["Where is the pain?", "വേദന എവിടെയാണ്?", "दर्द कहाँ है?"],
@@ -29,20 +30,28 @@ export default function Speak() {
   const [pendingOption, setPendingOption] = useState<MessageOption | null>(null);
   const [override, setOverride] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  // Only the newest suggestion request may update the list; an older reply
+  // that arrives late is dropped instead of showing wording for another sentence.
+  const suggestSeq = useRef(0);
 
   const suggest = trpc.ai.suggest.useMutation({
-    onSuccess: data => {
+    onMutate: () => ({ seq: suggestSeq.current }),
+    onSuccess: (data, _input, context) => {
+      if (context?.seq !== suggestSeq.current) return;
       setOptions(data.options);
       setAiError(null);
     },
-    onError: () => setAiError(t("aiUnavailable")),
+    onError: (_error, _input, context) => {
+      if (context?.seq !== suggestSeq.current) return;
+      setAiError(t("aiUnavailable"));
+    },
   });
 
   const sentence = useMemo(() => buildSentence(tokens), [tokens]);
   const previewText = override ?? (sentence ? sentence[outLang] : "");
 
   const visible = useMemo(() => {
-    if (category === "packs" || category === "shortcuts") return [];
+    if (category === "packs" || category === "shortcuts" || category === "gestures") return [];
     if (category === "custom") return allConcepts.filter(c => c.source !== "core");
     return allConcepts.filter(c => c.category === category);
   }, [allConcepts, category]);
@@ -51,6 +60,7 @@ export default function Speak() {
 
   /** A pack phrase is a complete utterance, stored as a fixed-label concept. */
   const addPhrase = (labels: Labels, icon: string, id: string) => {
+    suggestSeq.current += 1;
     const concept: Concept = {
       id,
       role: "phrase",
@@ -74,6 +84,7 @@ export default function Speak() {
   }, [settings.audioGuidance, speakText, t]);
 
   const addConcept = (concept: Concept) => {
+    suggestSeq.current += 1;
     setOverride(null);
     setOptions(null);
     setTokens(prev => [...prev, concept]);
@@ -83,18 +94,21 @@ export default function Speak() {
   };
 
   const removeToken = (index: number) => {
+    suggestSeq.current += 1;
     setTokens(prev => prev.filter((_, i) => i !== index));
     setOverride(null);
     setOptions(null);
   };
 
   const undo = () => {
+    suggestSeq.current += 1;
     setTokens(prev => prev.slice(0, -1));
     setOverride(null);
     setOptions(null);
   };
 
   const clear = () => {
+    suggestSeq.current += 1;
     setTokens([]);
     setClarify(null);
     setOptions(null);
@@ -105,6 +119,7 @@ export default function Speak() {
   const askForMore = () => {
     if (!tokens.length) return;
     setAiError(null);
+    suggestSeq.current += 1;
     suggest.mutate({ selected: tokens.map(c => c.labels.en), lang: outLang });
   };
 
@@ -226,7 +241,7 @@ export default function Speak() {
               <OptionTile
                 key={index}
                 option={option}
-                lang={outLang}
+                lang={lang}
                 onSelect={chosen => {
                   // AI wording stays a suggestion until the person confirms it.
                   setPendingOption(chosen);
@@ -241,7 +256,9 @@ export default function Speak() {
         <div className="mb-3">
           <MessagePreview
             option={pendingOption}
-            lang={outLang}
+            lang={lang}
+            spokenText={pendingOption[`text_${outLang}` as "text_en"]}
+            spokenLang={outLang}
             onConfirm={text => {
               setOverride(text);
               setOptions(null);
@@ -307,6 +324,18 @@ export default function Speak() {
             className={`btn shrink-0 px-3 text-sm ${category === "packs" ? "btn-primary" : ""}`}
           >
             {t("packs")}
+          </button>
+        ) : null}
+        {settings.gestureEnabled ? (
+          <button
+            type="button"
+            data-scan
+            role="tab"
+            aria-selected={category === "gestures"}
+            onClick={() => setCategory("gestures")}
+            className={`btn shrink-0 px-3 text-sm ${category === "gestures" ? "btn-primary" : ""}`}
+          >
+            {t("gestures")}
           </button>
         ) : null}
         {shortcuts.length ? (
@@ -376,6 +405,8 @@ export default function Speak() {
             </div>
           ) : null}
         </section>
+      ) : category === "gestures" ? (
+        <GesturePanel />
       ) : category === "shortcuts" ? (
         <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(settings.tilesPerRow, 4)}, minmax(0, 1fr))` }}>
           {shortcuts.map(shortcut => (
@@ -410,7 +441,7 @@ export default function Speak() {
         </div>
       )}
 
-      {!visible.length && category !== "packs" && category !== "shortcuts" ? (
+      {!visible.length && category !== "packs" && category !== "shortcuts" && category !== "gestures" ? (
         <p className="panel mt-2 p-4 text-center text-sm text-muted-foreground">
           {t("customWordHelp")}
         </p>

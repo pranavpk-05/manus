@@ -44,9 +44,10 @@ The server sees the photos and text it forwards in order to process them. The Ma
 ### Motor access
 
 - Every interactive element is at least 56 px tall; primary actions ("Say it") are 64 px. Tiles can be set to standard, large or extra-large from Settings.
-- **Single-switch scanning**: turning on scanning highlights one `data-scan` element at a time at a settable speed (0.8–3 s) and activates the highlighted element on Space, Enter or a screen tap anywhere. The highlight is a thick, high-contrast outline rather than a colour change alone.
+- **Single-switch scanning**: turning on scanning highlights one `data-scan` element at a time at a settable speed (0.8–3 s) and activates the highlighted element on Space, Enter or a screen tap anywhere. The highlight is a thick, high-contrast outline rather than a colour change alone. The whole page is scanned, so the header (Back, Home, Language, Settings) and the always-available Help/Yes/No/Stop bar are reachable; while a dialog is open, only that dialog is scanned.
 - **Keyboard**: Tab order follows reading order and includes the bottom quick bar (Help, Yes, No, Stop); Escape closes the confirmation overlay; the overlay moves focus to "Say it" and returns focus to where it was.
 - A tap anywhere during scanning acts as the switch, so a head-pointer, a jelly-bean switch mapped to Space, or a partner pressing the screen all work.
+- **Personal gestures (experimental, optional)**: hand landmarks are computed on the device by MediaPipe from the camera stream, and only normalised numbers are classified; no video is uploaded or stored. A gesture must be seen steadily for three frames, ambiguous or unknown shapes are ignored, and nothing is spoken until the person confirms the match.
 
 ### Vision
 

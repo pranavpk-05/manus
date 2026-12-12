@@ -11,19 +11,26 @@ export function MessagePreview({
   option,
   text,
   lang,
+  spokenText,
+  spokenLang,
   onConfirm,
   onCancel,
   onEdit,
 }: {
   option?: MessageOption | null;
   text?: string;
+  /** Interface language used for the label and the edit box. */
   lang: Lang;
+  /** Exact wording that will be spoken, when it differs from the label. */
+  spokenText?: string;
+  spokenLang?: Lang;
   onConfirm: (text: string) => void;
   onCancel: () => void;
   onEdit?: (text: string) => void;
 }) {
   const { t, settings } = useApp();
   const resolved = option ? option[`text_${lang}` as "text_en"] : (text ?? "");
+  const output = spokenText ?? resolved;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(resolved);
 
@@ -61,12 +68,18 @@ export function MessagePreview({
         </p>
       )}
 
+      {!editing && output !== resolved ? (
+        <p className="mt-2 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+          {t("willSay")}: <span className="font-semibold text-foreground" lang={spokenLang ?? lang}>{output}</span>
+        </p>
+      ) : null}
+
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
         <button
           type="button"
           data-scan
           className="btn btn-primary btn-lg"
-          onClick={() => onConfirm(editing ? draft.trim() : resolved)}
+          onClick={() => onConfirm(editing ? draft.trim() : output)}
           disabled={editing && !draft.trim()}
         >
           <Volume2 className="h-5 w-5" aria-hidden="true" />

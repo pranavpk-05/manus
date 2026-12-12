@@ -1,20 +1,38 @@
 import type {
   Concept,
   ConceptProgress,
+  GestureProfile,
   LessonResultRecord,
+  Passport,
   PhraseShortcut,
+  RehearsalPreference,
+  Routine,
   SavedLesson,
   SavedScene,
   Settings,
   SituationPack,
   UsageEvent,
 } from "./types";
-import { DEFAULT_SETTINGS } from "./types";
+import { DEFAULT_PASSPORT, DEFAULT_SETTINGS } from "./types";
 
 const DB_NAME = "express";
-const DB_VERSION = 3;
+const DB_VERSION = 5;
 
-type StoreName = "settings" | "concepts" | "lessons" | "usage" | "scenes" | "progress" | "results" | "packs" | "shortcuts" | "agentCache";
+type StoreName =
+  | "settings"
+  | "concepts"
+  | "lessons"
+  | "usage"
+  | "scenes"
+  | "progress"
+  | "results"
+  | "packs"
+  | "shortcuts"
+  | "agentCache"
+  | "routines"
+  | "rehearsal"
+  | "passport"
+  | "gestures";
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -38,6 +56,10 @@ function openDb(): Promise<IDBDatabase | null> {
       if (!db.objectStoreNames.contains("packs")) db.createObjectStore("packs", { keyPath: "id" });
       if (!db.objectStoreNames.contains("shortcuts")) db.createObjectStore("shortcuts", { keyPath: "id" });
       if (!db.objectStoreNames.contains("agentCache")) db.createObjectStore("agentCache");
+      if (!db.objectStoreNames.contains("routines")) db.createObjectStore("routines", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("rehearsal")) db.createObjectStore("rehearsal", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("passport")) db.createObjectStore("passport");
+      if (!db.objectStoreNames.contains("gestures")) db.createObjectStore("gestures");
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
@@ -72,6 +94,10 @@ const memory = {
   packs: new Map<string, SituationPack>(),
   shortcuts: new Map<string, PhraseShortcut>(),
   agentCache: new Map<string, { at: number; value: unknown }>(),
+  routines: new Map<string, Routine>(),
+  rehearsal: new Map<string, RehearsalPreference>(),
+  passport: null as Passport | null,
+  gestures: null as GestureProfile | null,
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -203,6 +229,62 @@ export async function deleteShortcut(id: string): Promise<void> {
   await run("shortcuts", "readwrite", s => s.delete(id));
 }
 
+/* ------------------------------ Daily routines ------------------------------ */
+
+export async function loadRoutines(): Promise<Routine[]> {
+  const all = await run<Routine[]>("routines", "readonly", s => s.getAll());
+  const list = all ?? Array.from(memory.routines.values());
+  return list.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function saveRoutine(routine: Routine): Promise<void> {
+  memory.routines.set(routine.id, routine);
+  await run("routines", "readwrite", s => s.put(routine));
+}
+
+export async function deleteRoutine(id: string): Promise<void> {
+  memory.routines.delete(id);
+  await run("routines", "readwrite", s => s.delete(id));
+}
+
+/* --------------------------- Rehearsal preferences --------------------------- */
+
+export async function loadRehearsalPrefs(): Promise<RehearsalPreference[]> {
+  const all = await run<RehearsalPreference[]>("rehearsal", "readonly", s => s.getAll());
+  return all ?? Array.from(memory.rehearsal.values());
+}
+
+export async function saveRehearsalPref(pref: RehearsalPreference): Promise<void> {
+  memory.rehearsal.set(pref.id, pref);
+  await run("rehearsal", "readwrite", s => s.put(pref));
+}
+
+/* --------------------------- Communication passport --------------------------- */
+
+export async function loadPassport(): Promise<Passport> {
+  const stored = await run<Passport>("passport", "readonly", s => s.get("me"));
+  const merged = { ...DEFAULT_PASSPORT, ...(stored ?? memory.passport ?? {}) };
+  memory.passport = merged;
+  return merged;
+}
+
+export async function savePassport(passport: Passport): Promise<void> {
+  memory.passport = passport;
+  await run("passport", "readwrite", s => s.put(passport, "me"));
+}
+
+/* --------------------------- Personal gestures --------------------------- */
+
+export async function loadGestureProfile(): Promise<GestureProfile | null> {
+  const stored = await run<GestureProfile>("gestures", "readonly", s => s.get("profile"));
+  return stored ?? memory.gestures;
+}
+
+export async function saveGestureProfile(profile: GestureProfile): Promise<void> {
+  memory.gestures = profile;
+  await run("gestures", "readwrite", s => s.put(profile, "profile"));
+}
+
 /** Cache finished agent results locally so a repeat does not cost a new task. */
 export async function cacheAgentResult(key: string, value: unknown): Promise<void> {
   const entry = { at: Date.now(), value };
@@ -227,6 +309,10 @@ export async function clearAllData(): Promise<void> {
   memory.packs.clear();
   memory.shortcuts.clear();
   memory.agentCache.clear();
+  memory.routines.clear();
+  memory.rehearsal.clear();
+  memory.passport = null;
+  memory.gestures = null;
   memory.settings = null;
   for (const store of [
     "settings",
@@ -239,6 +325,10 @@ export async function clearAllData(): Promise<void> {
     "packs",
     "shortcuts",
     "agentCache",
+    "routines",
+    "rehearsal",
+    "passport",
+    "gestures",
   ] as StoreName[]) {
     await run(store, "readwrite", s => s.clear());
   }
@@ -246,7 +336,7 @@ export async function clearAllData(): Promise<void> {
 
 export interface ExportBundle {
   app: "EXPRESS";
-  version: 3;
+  version: 4;
   exportedAt: string;
   settings: Settings;
   concepts: Concept[];
@@ -256,12 +346,16 @@ export interface ExportBundle {
   results: LessonResultRecord[];
   packs: SituationPack[];
   shortcuts: PhraseShortcut[];
+  routines: Routine[];
+  rehearsal: RehearsalPreference[];
+  passport: Passport;
+  gestureProfile: GestureProfile | null;
 }
 
 export async function exportData(settings: Settings): Promise<ExportBundle> {
   return {
     app: "EXPRESS",
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     settings,
     concepts: await loadConcepts(),
@@ -271,5 +365,9 @@ export async function exportData(settings: Settings): Promise<ExportBundle> {
     results: await loadResults(),
     packs: await loadPacks(),
     shortcuts: await loadShortcuts(),
+    routines: await loadRoutines(),
+    rehearsal: await loadRehearsalPrefs(),
+    passport: await loadPassport(),
+    gestureProfile: await loadGestureProfile(),
   };
 }

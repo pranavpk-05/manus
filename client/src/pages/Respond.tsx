@@ -28,6 +28,10 @@ export default function Respond() {
   const [conversation, setConversation] = useState(false);
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const recorderRef = useRef<Recorder | null>(null);
+  // Every analysis gets a sequence number. A reply that belongs to an older
+  // question is dropped instead of replacing the answers on screen.
+  const respondSeq = useRef(0);
+  const repairSeq = useRef(0);
 
   const respond = trpc.ai.respond.useMutation();
   const repair = trpc.ai.repair.useMutation();
@@ -101,6 +105,7 @@ export default function Respond() {
   const analyze = (text: string, list: ConversationTurn[] = turns, spokenLang?: Lang) => {
     const clean = text.trim();
     if (!clean) return;
+    const seq = ++respondSeq.current;
     setStage("analyzing");
     setError(null);
     respond.mutate(
@@ -113,6 +118,7 @@ export default function Respond() {
       },
       {
         onSuccess: data => {
+          if (seq !== respondSeq.current) return;
           if (!data) {
             setError(t("aiUnavailable"));
             setStage(conversation ? "answers" : "review");
@@ -123,6 +129,7 @@ export default function Respond() {
           void speakText(data[`simplified_${outLang}` as "simplified_en"]);
         },
         onError: err => {
+          if (seq !== respondSeq.current) return;
           setError(err.message || t("aiUnavailable"));
           setStage(conversation ? "answers" : "review");
         },
@@ -144,19 +151,25 @@ export default function Respond() {
 
   const askRepair = (replyText: string) => {
     if (!lastSpoken || !replyText.trim()) return;
+    const seq = ++repairSeq.current;
     repair.mutate(
       { sentMessage: lastSpoken, partnerReply: replyText.trim(), lang: outLang },
       {
         onSuccess: data => {
+          if (seq !== repairSeq.current) return;
           if (data?.options?.length) setRepairOptions(data.options);
           else setError(t("aiUnavailable"));
         },
-        onError: () => setError(t("aiUnavailable")),
+        onError: () => {
+          if (seq === repairSeq.current) setError(t("aiUnavailable"));
+        },
       }
     );
   };
 
   const reset = () => {
+    respondSeq.current += 1;
+    repairSeq.current += 1;
     setStage("idle");
     setTranscript("");
     setResult(null);
@@ -428,7 +441,9 @@ export default function Respond() {
           {pending ? (
             <MessagePreview
               option={pending}
-              lang={outLang}
+              lang={lang}
+              spokenText={pending[`text_${outLang}` as "text_en"]}
+              spokenLang={outLang}
               onConfirm={() => confirmAnswer(pending)}
               onCancel={() => setPending(null)}
             />
@@ -437,12 +452,19 @@ export default function Respond() {
               <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("answers")}</h2>
               <div className="grid gap-2 sm:grid-cols-2">
                 {aiOptions.map((option, index) => (
-                  <button key={index} type="button" data-scan onClick={() => setPending(option)} className="tile min-h-[64px]">
-                    <span className="tile-label" lang={outLang}>{option[`text_${outLang}` as "text_en"]}</span>
+                  <button
+                    key={index}
+                    type="button"
+                    data-scan
+                    onClick={() => setPending(option)}
+                    className="tile min-h-[64px]"
+                    aria-label={`${option[`text_${lang}` as "text_en"]} — ${t("willSay")}: ${option[`text_${outLang}` as "text_en"]}`}
+                  >
+                    <span className="tile-label" lang={lang}>{option[`text_${lang}` as "text_en"]}</span>
                   </button>
                 ))}
                 <button type="button" data-scan onClick={() => setPending(refusal)} className="tile min-h-[64px]">
-                  <span className="tile-label" lang={outLang}>{refusal[`text_${outLang}` as "text_en"]}</span>
+                  <span className="tile-label" lang={lang}>{refusal[`text_${lang}` as "text_en"]}</span>
                 </button>
                 <button
                   type="button"
@@ -450,7 +472,7 @@ export default function Respond() {
                   onClick={() => navigate("/speak")}
                   className="tile min-h-[64px]"
                 >
-                  <span className="tile-label" lang={outLang}>{other[`text_${outLang}` as "text_en"]}</span>
+                  <span className="tile-label" lang={lang}>{other[`text_${lang}` as "text_en"]}</span>
                 </button>
               </div>
             </section>

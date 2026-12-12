@@ -36,7 +36,14 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 | Manus agent: situation packs (hospital, shopping, restaurant, travel, classroom, social) | **Implemented; mocked lifecycle tests pass; live task not yet demonstrated** | Editable preview, per-phrase approval, saved locally for offline use |
 | Manus agent: phrase shortcuts from your own boards | **Implemented; mocked lifecycle tests pass; live task not yet demonstrated** | One-tap approval; the core board is never rearranged |
 | Agent task lifecycle (polling, cancellation, daily cap, cache) | **Implemented and unit-tested against the documented API** | 4 runner tests with mocked API; real-key behaviour pending |
-| Personal gesture recognition (MediaPipe) | **Planned — not implemented** | Deliberately deferred; see the testing report for why |
+| Conversation rehearsal in LEARN | **Implemented and tested** | Pack-based branching steps built from an approved pack; each choice gives a different practice reply, no score; “felt right / close / another way” feedback; the usual choice is offered first next time (IndexedDB `rehearsal`) |
+| Daily routines | **Implemented and tested** | 5 built-in guides in English, Malayalam and Hindi; edit steps, add personal photos, reorder; player with Back/Next/Skip/Repeat and speech; finish summary; stored offline (IndexedDB `routines`) |
+| Communication passport | **Implemented and tested** | Self-filled name, languages, interaction and assistance preferences, contact; full-screen card, print button and print stylesheet; a field allow-list strips anything else, and no diagnosis field exists |
+| Personal gesture recognition (MediaPipe) | **Experimental — classifier unit-tested, real hand detection verified on a photo, live camera untested** | MediaPipe wasm (14.7 MB) and `hand_landmarker.task` (7.8 MB) load from `/mediapipe` and `/models`; a real hand photo returns 1 hand and 42 normalised features, a non-hand image returns 0; synthetic classifier tests reject unrelated shapes; no camera was available in the sandbox, so capture, calibration and recognition on a live video stream were not exercised |
+| Response choices in the screen language, speech in the spoken language | **Implemented and tested** | Malayalam screen with English speech: choices and previews render in Malayalam, the preview shows “Will say: I want tea.” |
+| Scanning reaches the header and QuickBar | **Implemented and tested** | Header Back/Home/Language/Settings and the Help/Yes/No/Stop bar are in the scan order; with the passport card open, only its Print and Close controls are highlighted |
+| One answer per learning activity | **Implemented and tested** | Three rapid taps on the correct tile counted once; a lesson with one deliberate wrong answer stored 2 of 3 |
+| Stale AI replies are discarded | **Implemented and tested for suggestions** | Asking for alternatives and then adding a word leaves no stale suggestion panel; sequence guards also cover RESPOND analysis/repair and SHOW analysis |
 | SHOW camera / photo recognition | **Implemented and tested** | Pug photo → “dog”, “shirt”, 5 candidate messages |
 | Save recognised word to the board | **Implemented and tested** | Appeared under “My words” and in Settings |
 | LEARN from a topic | **Implemented and tested** | “Colours around us” → 4 sections, example, 4 activities, vocabulary |
@@ -139,7 +146,7 @@ More detail: [`architecture.md`](architecture.md); requirements and status: [`re
 - **Speech recognition depends on the network** and on a usable microphone. Quiet rooms and short utterances work best; recordings are capped at 12 MB.
 - **Multi-turn conversation needs a microphone.** When none is available the conversation falls back to typing each partner turn; it never pretends to have heard anything.
 - **Scene hotspots are estimates.** AI boxes are normalised to the photo and can be corrected or added by hand, but accuracy in cluttered rooms has not been measured.
-- **Personal gestures are not built.** No gesture model is bundled, so no gesture claims are made.
+- **Personal gestures are experimental.** Training and recognition run locally, unknown movements are rejected, and nothing is spoken without confirmation. Accuracy depends on camera, lighting and how many samples were recorded; the classifier was only measured on synthetic landmark data, and no live camera was available in the build environment, so real-world recognition accuracy is unknown. Leave the toggle off unless a caregiver can test it with the person first.
 - **Recorded speech needs a connection.** Offline, the device voice is used, whose Malayalam and Hindi quality varies by platform.
 - **No accessibility certification.** ARIA, focus order, target sizes and scanning were implemented deliberately but not audited with assistive technology.
 - **Single user per device.** There is no account model, no sync and no role separation beyond the caregiver settings screen.
