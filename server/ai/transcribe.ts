@@ -3,6 +3,7 @@ import { ENV } from "../_core/env";
 const LANG_NAME: Record<string, string> = { en: "English", ml: "Malayalam", hi: "Hindi" };
 // ISO 639-3 codes used by scribe_v2.
 const ISO3: Record<string, string> = { en: "eng", ml: "mal", hi: "hin" };
+const ISO_TO_LANG: Record<string, string> = { en: "en", eng: "en", ml: "ml", mal: "ml", hi: "hi", hin: "hi" };
 
 export type TranscriptionOutcome =
   | { ok: true; text: string; language: string }
@@ -32,9 +33,15 @@ export async function transcribe(audio: Buffer, mimeType: string, lang: string, 
     form.append("model", model);
     form.append("response_format", "verbose_json");
     if (model === "scribe_v2") {
-      form.append("language", ISO3[lang] ?? "eng");
+      // With "auto" the model detects the partner's language itself.
+      if (lang !== "auto") form.append("language", ISO3[lang] ?? "eng");
     } else {
-      form.append("prompt", `Transcribe this recording of a person speaking. The expected language is ${LANG_NAME[lang] ?? "English"}.`);
+      form.append(
+        "prompt",
+        lang === "auto"
+          ? "Transcribe this recording of a person speaking. It may be English, Malayalam or Hindi."
+          : `Transcribe this recording of a person speaking. The expected language is ${LANG_NAME[lang] ?? "English"}.`
+      );
     }
 
     try {
@@ -52,7 +59,8 @@ export async function transcribe(audio: Buffer, mimeType: string, lang: string, 
       const body = (await res.json()) as { text?: string; language?: string };
       const text = (body.text ?? "").replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
       if (!text) continue;
-      return { ok: true, text, language: body.language ?? lang };
+      const detected = ISO_TO_LANG[(body.language ?? "").toLowerCase()] ?? (lang === "auto" ? "en" : lang);
+      return { ok: true, text, language: detected };
     } catch (error) {
       console.warn("[transcribe] error", model, error instanceof Error ? error.message : error);
     }

@@ -2,20 +2,28 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { CORE_CONCEPTS } from "../lib/concepts";
 import { t as translate } from "../lib/i18n";
 import {
+  clearAllData,
   deleteConcept,
   deleteLesson,
+  deleteScene,
   loadConcepts,
   loadLessons,
+  loadProgress,
+  loadResults,
+  loadScenes,
   loadSettings,
   loadUsage,
   logUsage,
   saveConcept,
   saveLesson,
+  saveProgress,
+  saveResult,
+  saveScene,
   saveSettings,
-  clearAllData,
 } from "../lib/storage";
 import { onSpeakingChange, speak as speakText, stopSpeaking } from "../lib/speech";
-import type { Concept, Lang, SavedLesson, Settings, UsageEvent } from "../lib/types";
+import { nextSchedule } from "../lib/progress";
+import type { Concept, ConceptProgress, Lang, LessonResultRecord, SavedLesson, SavedScene, Settings, UsageEvent } from "../lib/types";
 import { DEFAULT_SETTINGS } from "../lib/types";
 
 interface AppStateValue {
@@ -25,6 +33,7 @@ interface AppStateValue {
   t: (key: string) => string;
   lang: Lang;
   outLang: Lang;
+  partnerLang: Lang | "auto";
   customConcepts: Concept[];
   allConcepts: Concept[];
   addConcept: (concept: Concept) => Promise<void>;
@@ -44,6 +53,15 @@ interface AppStateValue {
   online: boolean;
   clearEverything: () => Promise<void>;
   ready: boolean;
+  scenes: SavedScene[];
+  addScene: (scene: SavedScene) => Promise<void>;
+  removeScene: (id: string) => Promise<void>;
+  progress: ConceptProgress[];
+  recordAttempt: (key: string, correct: boolean, presentation?: ConceptProgress["presentation"]) => Promise<void>;
+  saveExplanation: (key: string, style: "visual" | "audio", text: string) => Promise<void>;
+  dueProgress: ConceptProgress[];
+  results: LessonResultRecord[];
+  recordLessonResult: (result: LessonResultRecord) => Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateValue | null>(null);
@@ -53,6 +71,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [customConcepts, setCustomConcepts] = useState<Concept[]>([]);
   const [lessons, setLessons] = useState<SavedLesson[]>([]);
   const [usage, setUsage] = useState<UsageEvent[]>([]);
+  const [scenes, setScenes] = useState<SavedScene[]>([]);
+  const [progress, setProgress] = useState<ConceptProgress[]>([]);
+  const [results, setResults] = useState<LessonResultRecord[]>([]);
   const [speaking, setSpeaking] = useState(false);
   const [overlayText, setOverlayText] = useState<string | null>(null);
   const [online, setOnline] = useState(typeof navigator === "undefined" ? true : navigator.onLine);
@@ -63,12 +84,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [stored, concepts, savedLessons, events] = await Promise.all([loadSettings(), loadConcepts(), loadLessons(), loadUsage()]);
+      const [stored, concepts, savedLessons, events, savedScenes, savedProgress, savedResults] = await Promise.all([
+        loadSettings(),
+        loadConcepts(),
+        loadLessons(),
+        loadUsage(),
+        loadScenes(),
+        loadProgress(),
+        loadResults(),
+      ]);
       if (cancelled) return;
       setSettings(stored);
       setCustomConcepts(concepts);
       setLessons(savedLessons);
       setUsage(events);
+      setScenes(savedScenes);
+      setProgress(savedProgress);
+      setResults(savedResults);
       setReady(true);
     })();
     return () => {
@@ -131,6 +163,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setLessons(prev => prev.filter(x => x.id !== id));
   }, []);
 
+  const addScene = useCallback(async (scene: SavedScene) => {
+    await saveScene(scene);
+    setScenes(prev => [scene, ...prev.filter(x => x.id !== scene.id)]);
+  }, []);
+
+  const removeScene = useCallback(async (id: string) => {
+    await deleteScene(id);
+    setScenes(prev => prev.filter(x => x.id !== id));
+  }, []);
+
   const recordUsage = useCallback((conceptId: string) => {
     const event: UsageEvent = { id: crypto.randomUUID(), conceptId, at: Date.now() };
     setUsage(prev => [...prev.slice(-400), event]);
@@ -155,26 +197,87 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return [...ranked, ...custom].slice(0, 6);
   }, [usage, allConcepts, customConcepts]);
 
-  const speak = useCallback(
-    async (text: string, lang?: Lang) => {
-      const current = settingsRef.current;
-      await speakText(text, {
-        lang: lang ?? current.outputLang,
-        rate: current.speechRate,
-        preferServer: current.serverVoice,
-      });
-    },
-    []
-  );
+  const speak = useCallback(async (text: string, lang?: Lang) => {
+    const current = settingsRef.current;
+    await speakText(text, {
+      lang: lang ?? current.outputLang,
+      rate: current.speechRate,
+      preferServer: current.serverVoice,
+    });
+  }, []);
 
-  const announce = useCallback((text: string) => {
-    setOverlayText(text);
-    void speak(text);
-  }, [speak]);
+  const announce = useCallback(
+    (text: string) => {
+      setOverlayText(text);
+      void speak(text);
+    },
+    [speak]
+  );
 
   const closeOverlay = useCallback(() => {
     setOverlayText(null);
     stopSpeaking();
+  }, []);
+
+  /**
+   * Record one practice attempt. Spacing uses correctness only — never how fast
+   * the person answered, which would penalise motor or processing differences.
+   */
+  const recordAttempt = useCallback(async (key: string, correct: boolean, presentation?: ConceptProgress["presentation"]) => {
+    const now = Date.now();
+    setProgress(prev => {
+      const existing = prev.find(p => p.key === key);
+      const base: ConceptProgress = existing ?? {
+        key,
+        attempts: 0,
+        correct: 0,
+        presentation: "both",
+        intervalDays: 0,
+        ease: 2.4,
+        dueAt: now,
+        lastAt: 0,
+      };
+      const schedule = nextSchedule(correct, base.intervalDays, base.ease, now);
+      const updated: ConceptProgress = {
+        ...base,
+        attempts: base.attempts + 1,
+        correct: base.correct + (correct ? 1 : 0),
+        presentation: presentation ?? base.presentation,
+        ease: schedule.ease,
+        intervalDays: schedule.intervalDays,
+        dueAt: schedule.dueAt,
+        lastAt: now,
+      };
+      void saveProgress(updated);
+      return [...prev.filter(p => p.key !== key), updated];
+    });
+  }, []);
+
+  const saveExplanation = useCallback(async (key: string, style: "visual" | "audio", text: string) => {
+    setProgress(prev => {
+      const existing = prev.find(p => p.key === key);
+      const base: ConceptProgress = existing ?? {
+        key,
+        attempts: 0,
+        correct: 0,
+        presentation: style === "visual" ? "visual" : "audio",
+        intervalDays: 0,
+        ease: 2.4,
+        dueAt: Date.now(),
+        lastAt: 0,
+      };
+      const updated: ConceptProgress = {
+        ...base,
+        explanations: [...(base.explanations ?? []).slice(-3), { style, text, at: Date.now() }],
+      };
+      void saveProgress(updated);
+      return [...prev.filter(p => p.key !== key), updated];
+    });
+  }, []);
+
+  const recordLessonResult = useCallback(async (result: LessonResultRecord) => {
+    await saveResult(result);
+    setResults(prev => [...prev.filter(r => r.lessonId !== result.lessonId), result]);
   }, []);
 
   const clearEverything = useCallback(async () => {
@@ -182,8 +285,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setCustomConcepts([]);
     setLessons([]);
     setUsage([]);
+    setScenes([]);
+    setProgress([]);
+    setResults([]);
     setSettings(DEFAULT_SETTINGS);
   }, []);
+
+  const dueProgress = useMemo(() => progress.filter(p => p.dueAt <= Date.now()).sort((a, b) => a.dueAt - b.dueAt), [progress]);
 
   const value: AppStateValue = {
     settings,
@@ -192,6 +300,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     t: (key: string) => translate(key, settings.interfaceLang),
     lang: settings.interfaceLang,
     outLang: settings.outputLang,
+    partnerLang: settings.partnerLang,
     customConcepts,
     allConcepts,
     addConcept,
@@ -211,6 +320,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     online,
     clearEverything,
     ready,
+    scenes,
+    addScene,
+    removeScene,
+    progress,
+    recordAttempt,
+    saveExplanation,
+    dueProgress,
+    results,
+    recordLessonResult,
   };
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

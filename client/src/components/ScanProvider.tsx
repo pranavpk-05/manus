@@ -1,11 +1,22 @@
 import { useEffect } from "react";
 import { useApp } from "../state/AppState";
 
+function isTypingTarget(el: Element | null): boolean {
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return true;
+  return (el as HTMLElement).isContentEditable === true;
+}
+
 /**
  * Single-switch scanning. Any element marked with data-scan participates.
  * Space or Enter (or a connected switch that sends those keys) activates the
  * highlighted element; the scan keeps a stable DOM order so positions are
  * predictable.
+ *
+ * Scope rules: when a dialog is open, only that dialog is scanned, so the
+ * highlight can never land on content hidden behind it. While a text field has
+ * focus, the scan pauses and Space/Enter type normally.
  */
 export function ScanProvider({ children }: { children: React.ReactNode }) {
   const { settings } = useApp();
@@ -15,16 +26,24 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
     let index = 0;
     let timer = 0;
 
+    const scopeRoot = () => document.querySelector<HTMLElement>("[role='dialog'][aria-modal='true']") ?? document.querySelector<HTMLElement>("main") ?? document.body;
+
     const collect = () =>
-      Array.from(document.querySelectorAll<HTMLElement>("[data-scan]:not([disabled])")).filter(el => {
+      Array.from(scopeRoot().querySelectorAll<HTMLElement>("[data-scan]:not([disabled]):not([aria-disabled='true'])")).filter(el => {
+        if (el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
         const rect = el.getBoundingClientRect();
         const style = window.getComputedStyle(el);
-        return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+        return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.2;
       });
 
     const clearHighlight = () => document.querySelectorAll(".scan-focus").forEach(el => el.classList.remove("scan-focus"));
 
     const tick = () => {
+      // Typing must never be interrupted by a moving highlight.
+      if (isTypingTarget(document.activeElement)) {
+        clearHighlight();
+        return;
+      }
       const items = collect();
       if (!items.length) return;
       if (index >= items.length) index = 0;
@@ -37,6 +56,7 @@ export function ScanProvider({ children }: { children: React.ReactNode }) {
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== " " && event.key !== "Enter") return;
+      if (isTypingTarget(event.target as Element)) return;
       const target = document.querySelector<HTMLElement>(".scan-focus");
       if (!target) return;
       if (document.activeElement === target) return;

@@ -1,17 +1,19 @@
-import { Ear, MessageSquareQuote, Mic, RotateCcw, Square, Volume2 } from "lucide-react";
+import { Ear, MessageSquareQuote, Mic, RotateCcw, Square, Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { AppShell } from "../components/AppShell";
-import { OptionTile } from "../components/Tiles";
+import { MessagePreview } from "../components/MessagePreview";
 import { startRecording, transcribe, type Recorder } from "../lib/speech";
 import { trpc } from "../lib/trpc";
-import type { Lang, MessageOption, RespondResult } from "../lib/types";
+import type { ConversationTurn, Lang, MessageOption, RespondResult } from "../lib/types";
 import { useApp } from "../state/AppState";
 
-type Stage = "idle" | "listening" | "transcribing" | "review" | "analyzing" | "answers";
+type Stage = "idle" | "consent" | "listening" | "transcribing" | "review" | "analyzing" | "answers";
+
+const HISTORY_LIMIT = 8;
 
 export default function Respond() {
-  const { t, lang, outLang, announce, speakText, allConcepts } = useApp();
+  const { t, lang, outLang, partnerLang, announce, speakText, allConcepts } = useApp();
   const [, navigate] = useLocation();
   const [stage, setStage] = useState<Stage>("idle");
   const [transcript, setTranscript] = useState("");
@@ -21,6 +23,10 @@ export default function Respond() {
   const [seconds, setSeconds] = useState(0);
   const [repairOptions, setRepairOptions] = useState<MessageOption[] | null>(null);
   const [lastSpoken, setLastSpoken] = useState<string | null>(null);
+  const [pending, setPending] = useState<MessageOption | null>(null);
+  const [heardLang, setHeardLang] = useState<Lang | null>(null);
+  const [conversation, setConversation] = useState(false);
+  const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const recorderRef = useRef<Recorder | null>(null);
 
   const respond = trpc.ai.respond.useMutation();
@@ -37,16 +43,21 @@ export default function Respond() {
     return () => recorderRef.current?.cancel();
   }, []);
 
-  const startListening = async () => {
+  const startListening = async (asConversation = conversation) => {
     setError(null);
-    setResult(null);
     setRepairOptions(null);
+    setPending(null);
+    if (!asConversation) {
+      setResult(null);
+      setTranscript("");
+      setLastSpoken(null);
+    }
     try {
       recorderRef.current = await startRecording();
       setStage("listening");
     } catch {
       setError(t("micDenied"));
-      setStage("idle");
+      setStage(asConversation ? "answers" : "idle");
     }
   };
 
@@ -58,31 +69,53 @@ export default function Respond() {
     const blob = await recorder.stop();
     if (!blob || blob.size < 1200) {
       setError(t("noMic"));
-      setStage("idle");
+      setStage(conversation ? "answers" : "idle");
       return;
     }
-    const outcome = await transcribe(blob, outLang);
+    // The partner's language is independent of the screen and of the reply voice.
+    const outcome = await transcribe(blob, partnerLang);
     if (!outcome.ok || !outcome.text) {
       setError(outcome.error ?? t("aiUnavailable"));
-      setStage("idle");
+      setStage(conversation ? "answers" : "idle");
       return;
     }
+    const spokenLang = outcome.lang ?? (partnerLang === "auto" ? outLang : partnerLang);
+    setHeardLang(spokenLang);
     setTranscript(outcome.text);
-    setStage("review");
+    if (conversation) {
+      const turn: ConversationTurn = { id: crypto.randomUUID(), role: "partner", text: outcome.text, lang: spokenLang, at: Date.now() };
+      const nextTurns = [...turns, turn].slice(-HISTORY_LIMIT);
+      setTurns(nextTurns);
+      analyze(outcome.text, nextTurns, spokenLang);
+    } else {
+      setStage("review");
+    }
   };
 
-  const analyze = (text: string) => {
+  const historyText = (list: ConversationTurn[]) =>
+    list
+      .slice(-HISTORY_LIMIT)
+      .map(turn => `${turn.role === "partner" ? "Partner" : "Me"}: ${turn.text}`)
+      .join("\n");
+
+  const analyze = (text: string, list: ConversationTurn[] = turns, spokenLang?: Lang) => {
     const clean = text.trim();
     if (!clean) return;
     setStage("analyzing");
     setError(null);
     respond.mutate(
-      { transcript: clean, lang: outLang, knownWords: allConcepts.slice(0, 40).map(c => c.labels.en) },
+      {
+        transcript: clean,
+        // Ask for wording in the language the partner actually used, not the screen language.
+        lang: spokenLang ?? (partnerLang === "auto" ? outLang : partnerLang),
+        knownWords: allConcepts.slice(0, 40).map(c => c.labels.en),
+        history: conversation ? historyText(list) : undefined,
+      },
       {
         onSuccess: data => {
           if (!data) {
             setError(t("aiUnavailable"));
-            setStage("review");
+            setStage(conversation ? "answers" : "review");
             return;
           }
           setResult(data);
@@ -91,10 +124,22 @@ export default function Respond() {
         },
         onError: err => {
           setError(err.message || t("aiUnavailable"));
-          setStage("review");
+          setStage(conversation ? "answers" : "review");
         },
       }
     );
+  };
+
+  const confirmAnswer = (option: MessageOption) => {
+    const text = option[`text_${outLang}` as "text_en"];
+    setLastSpoken(text);
+    setRepairOptions(null);
+    if (conversation) {
+      const turn: ConversationTurn = { id: crypto.randomUUID(), role: "me", text, lang: outLang, at: Date.now() };
+      setTurns(prev => [...prev, turn].slice(-HISTORY_LIMIT));
+    }
+    announce(text);
+    setPending(null);
   };
 
   const askRepair = (replyText: string) => {
@@ -119,7 +164,22 @@ export default function Respond() {
     setRepairOptions(null);
     setLastSpoken(null);
     setTyped("");
+    setPending(null);
+    setConversation(false);
+    setTurns([]);
+    setHeardLang(null);
   };
+
+  const refusal: MessageOption = { text_en: "No, thank you", text_ml: "വേണ്ട, നന്ദി", text_hi: "नहीं, धन्यवाद", icon: "no" };
+  const other: MessageOption = { text_en: "Something else", text_ml: "മറ്റെന്തെങ്കിലും", text_hi: "कुछ और", icon: "help" };
+  const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const reserved = new Set([normalize(refusal.text_en), normalize(other.text_en)]);
+  const aiOptions = (result?.options ?? []).filter(
+    option => {
+      const key = normalize(option.text_en);
+      return !reserved.has(key) && !key.startsWith("nothankyou") && !key.includes("somethingelse");
+    },
+  );
 
   return (
     <AppShell title={t("respond")} wide>
@@ -131,9 +191,13 @@ export default function Respond() {
             </span>
             <h2 className="text-2xl font-extrabold">{t("respondHeading")}</h2>
             <p className="max-w-md text-base text-muted-foreground">{t("respondDesc")}</p>
-            <button type="button" data-scan className="btn btn-primary btn-lg w-full max-w-sm" onClick={startListening}>
+            <button type="button" data-scan className="btn btn-primary btn-lg w-full max-w-sm" onClick={() => startListening(false)}>
               <Mic className="h-6 w-6" aria-hidden="true" />
               {t("listenNow")}
+            </button>
+            <button type="button" data-scan className="btn btn-lg w-full max-w-sm" onClick={() => setStage("consent")}>
+              <MessageSquareQuote className="h-6 w-6" aria-hidden="true" />
+              {t("conversationStart")}
             </button>
           </section>
 
@@ -155,7 +219,7 @@ export default function Respond() {
               className="btn btn-lg mt-2 w-full"
               onClick={() => {
                 setTranscript(typed);
-                analyze(typed);
+                analyze(typed, []);
               }}
               disabled={!typed.trim()}
             >
@@ -166,6 +230,35 @@ export default function Respond() {
 
           {error ? <p className="panel p-3 text-sm text-muted-foreground" role="status">{error}</p> : null}
         </div>
+      ) : null}
+
+      {stage === "consent" ? (
+        <section className="panel p-5">
+          <h2 className="text-xl font-bold">{t("conversation")}</h2>
+          <p className="mt-2 text-base text-muted-foreground">{t("conversationConsent")}</p>
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              data-scan
+              className="btn btn-primary btn-lg"
+              onClick={() => {
+                setConversation(true);
+                setTurns([]);
+                setResult(null);
+                setTranscript("");
+                setLastSpoken(null);
+                void startListening(true);
+              }}
+            >
+              <Mic className="h-5 w-5" aria-hidden="true" />
+              {t("conversationStart")}
+            </button>
+            <button type="button" data-scan className="btn btn-lg" onClick={() => setStage("idle")}>
+              <X className="h-5 w-5" aria-hidden="true" />
+              {t("close")}
+            </button>
+          </div>
+        </section>
       ) : null}
 
       {stage === "listening" ? (
@@ -187,7 +280,7 @@ export default function Respond() {
             onClick={() => {
               recorderRef.current?.cancel();
               recorderRef.current = null;
-              setStage("idle");
+              setStage(conversation ? "answers" : "idle");
             }}
           >
             {t("close")}
@@ -212,11 +305,12 @@ export default function Respond() {
             onChange={event => setTranscript(event.target.value)}
             rows={3}
             className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-lg"
+            lang={heardLang ?? undefined}
           />
           <p className="mt-1 text-sm text-muted-foreground">{t("typeQuestion")}</p>
           {error ? <p className="mt-2 text-sm text-destructive" role="alert">{error}</p> : null}
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <button type="button" data-scan className="btn btn-primary btn-lg" onClick={() => analyze(transcript)} disabled={!transcript.trim()}>
+            <button type="button" data-scan className="btn btn-primary btn-lg" onClick={() => analyze(transcript, [], heardLang ?? undefined)} disabled={!transcript.trim()}>
               {t("showAnswers")}
             </button>
             <button type="button" data-scan className="btn btn-lg" onClick={reset}>
@@ -233,50 +327,142 @@ export default function Respond() {
         </p>
       ) : null}
 
-      {stage === "answers" && result ? (
+      {stage === "answers" && (result || conversation) ? (
         <div className="grid gap-3">
-          <section className="panel p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("question")}</p>
-            <div className="mt-1 flex items-start justify-between gap-3">
-              <p className="text-2xl font-bold leading-snug" lang={outLang}>
-                {result[`simplified_${outLang}` as "simplified_en"]}
-              </p>
-              <button
-                type="button"
-                data-scan
-                className="btn shrink-0"
-                aria-label={t("listenAgain")}
-                onClick={() => speakText(result[`simplified_${outLang}` as "simplified_en"])}
-              >
-                <Volume2 className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-            <details className="mt-2">
-              <summary className="cursor-pointer text-sm font-semibold text-muted-foreground">{t("original")}</summary>
-              <p className="mt-1 text-sm" lang="en">{transcript}</p>
-            </details>
-          </section>
+          {error ? (
+            <p className="panel p-3 text-sm text-destructive" role="alert">{error}</p>
+          ) : null}
+          {conversation ? (
+            <section className="panel p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("conversation")}</p>
+                <button type="button" data-scan className="btn btn-ghost" onClick={reset}>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  {t("conversationEnd")}
+                </button>
+              </div>
+              {turns.length ? (
+                <ol className="mt-2 grid gap-1 text-sm">
+                  {turns.slice(-4).map(turn => (
+                    <li key={turn.id} className={turn.role === "me" ? "font-semibold" : "text-muted-foreground"} lang={turn.lang}>
+                      {turn.role === "me" ? "→ " : "← "}
+                      {turn.text}
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+              <div className="mt-3 grid gap-2">
+                <label htmlFor="typed-turn" className="text-sm font-semibold">{t("typeQuestion")}</label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="typed-turn"
+                    type="text"
+                    value={typed}
+                    onChange={event => setTyped(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" && typed.trim()) {
+                        const text = typed.trim();
+                        const turn: ConversationTurn = { id: crypto.randomUUID(), role: "partner", text, lang: outLang, at: Date.now() };
+                        const nextTurns = [...turns, turn].slice(-HISTORY_LIMIT);
+                        setTurns(nextTurns);
+                        setTyped("");
+                        setHeardLang(null);
+                        setTranscript(text);
+                        analyze(text, nextTurns, outLang);
+                      }
+                    }}
+                    placeholder={t("whatTheySaid")}
+                    className="min-h-[52px] flex-1 rounded-xl border border-input bg-card px-3 text-lg"
+                  />
+                  <button
+                    type="button"
+                    data-scan
+                    className="btn"
+                    disabled={!typed.trim()}
+                    onClick={() => {
+                      const text = typed.trim();
+                      if (!text) return;
+                      const turn: ConversationTurn = { id: crypto.randomUUID(), role: "partner", text, lang: outLang, at: Date.now() };
+                      const nextTurns = [...turns, turn].slice(-HISTORY_LIMIT);
+                      setTurns(nextTurns);
+                      setTyped("");
+                      setHeardLang(null);
+                      setTranscript(text);
+                      analyze(text, nextTurns, outLang);
+                    }}
+                  >
+                    {t("showAnswers")}
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
-          <section aria-label={t("answers")}>
-            <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("answers")}</h2>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {result.options.map((option, index) => (
-                <OptionTile
-                  key={index}
-                  option={option}
-                  lang={outLang}
-                  onSelect={chosen => {
-                    const text = chosen[`text_${outLang}` as "text_en"];
-                    setLastSpoken(text);
-                    setRepairOptions(null);
-                    announce(text);
-                  }}
-                />
-              ))}
-            </div>
-          </section>
+          {result ? (
+            <section className="panel p-4">
+              <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("question")}</p>
+              <div className="mt-1 flex items-start justify-between gap-3">
+                <p className="text-2xl font-bold leading-snug" lang={lang}>
+                  {result[`simplified_${lang}` as "simplified_en"]}
+                </p>
+                <button
+                  type="button"
+                  data-scan
+                  className="btn shrink-0"
+                  aria-label={t("listenAgain")}
+                  onClick={() => speakText(result[`simplified_${outLang}` as "simplified_en"])}
+                >
+                  <Volume2 className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm font-semibold text-muted-foreground">
+                  {t("original")}
+                  {heardLang ? ` · ${t("partnerLangDetected")}: ${heardLang.toUpperCase()}` : ""}
+                </summary>
+                <p className="mt-1 text-sm" lang={heardLang ?? undefined}>{transcript}</p>
+              </details>
+            </section>
+          ) : null}
+
+          {pending ? (
+            <MessagePreview
+              option={pending}
+              lang={outLang}
+              onConfirm={() => confirmAnswer(pending)}
+              onCancel={() => setPending(null)}
+            />
+          ) : (
+            <section aria-label={t("answers")}>
+              <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("answers")}</h2>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {aiOptions.map((option, index) => (
+                  <button key={index} type="button" data-scan onClick={() => setPending(option)} className="tile min-h-[64px]">
+                    <span className="tile-label" lang={outLang}>{option[`text_${outLang}` as "text_en"]}</span>
+                  </button>
+                ))}
+                <button type="button" data-scan onClick={() => setPending(refusal)} className="tile min-h-[64px]">
+                  <span className="tile-label" lang={outLang}>{refusal[`text_${outLang}` as "text_en"]}</span>
+                </button>
+                <button
+                  type="button"
+                  data-scan
+                  onClick={() => navigate("/speak")}
+                  className="tile min-h-[64px]"
+                >
+                  <span className="tile-label" lang={outLang}>{other[`text_${outLang}` as "text_en"]}</span>
+                </button>
+              </div>
+            </section>
+          )}
 
           <section className="grid gap-2 sm:grid-cols-2">
+            {conversation ? (
+              <button type="button" data-scan className="btn btn-primary btn-lg" onClick={() => startListening(true)}>
+                <Mic className="h-5 w-5" aria-hidden="true" />
+                {t("conversationTurn")}
+              </button>
+            ) : null}
             <button type="button" data-scan className="btn btn-lg" onClick={() => navigate("/speak")}>
               {t("showBoard")}
             </button>
@@ -293,7 +479,8 @@ export default function Respond() {
               submitLabel={t("clarify")}
               options={repairOptions}
               onAsk={askRepair}
-              onUse={option => announce(option[`text_${outLang}` as "text_en"])}
+              onUse={option => setPending(option)}
+              partnerLang={partnerLang}
               lang={outLang}
             />
           ) : null}
@@ -311,6 +498,7 @@ function RepairPanel({
   onAsk,
   onUse,
   lang,
+  partnerLang,
 }: {
   label: string;
   placeholder: string;
@@ -319,8 +507,40 @@ function RepairPanel({
   onAsk: (text: string) => void;
   onUse: (option: MessageOption) => void;
   lang: Lang;
+  partnerLang: Lang | "auto";
 }) {
+  const { t } = useApp();
   const [value, setValue] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const recorderRef = useRef<Recorder | null>(null);
+
+  const start = async () => {
+    try {
+      recorderRef.current = await startRecording();
+      setRecording(true);
+    } catch {
+      setRecording(false);
+    }
+  };
+
+  const stop = async () => {
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (!recorder) return;
+    setRecording(false);
+    setBusy(true);
+    const blob = await recorder.stop();
+    if (blob && blob.size > 1200) {
+      const outcome = await transcribe(blob, partnerLang);
+      if (outcome.ok && outcome.text) {
+        setValue(outcome.text);
+        onAsk(outcome.text);
+      }
+    }
+    setBusy(false);
+  };
+
   return (
     <section className="panel p-4">
       <h2 className="text-base font-bold">{label}</h2>
@@ -332,13 +552,21 @@ function RepairPanel({
         placeholder={placeholder}
         className="mt-1 w-full rounded-xl border border-input bg-card p-3 text-base"
       />
-      <button type="button" data-scan className="btn mt-2 w-full" onClick={() => onAsk(value)} disabled={!value.trim()}>
-        {submitLabel}
-      </button>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <button type="button" data-scan className="btn" onClick={recording ? stop : start} disabled={busy}>
+          {recording ? <Square className="h-5 w-5" aria-hidden="true" /> : <Mic className="h-5 w-5" aria-hidden="true" />}
+          {recording ? t("stopListening") : t("listenNow")}
+        </button>
+        <button type="button" data-scan className="btn" onClick={() => onAsk(value)} disabled={!value.trim() || busy}>
+          {busy ? t("loading") : submitLabel}
+        </button>
+      </div>
       {options?.length ? (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {options.map((option, index) => (
-            <OptionTile key={index} option={option} lang={lang} onSelect={onUse} />
+            <button key={index} type="button" data-scan onClick={() => onUse(option)} className="tile min-h-[64px]">
+              <span className="tile-label" lang={lang}>{option[`text_${lang}` as "text_en"]}</span>
+            </button>
           ))}
         </div>
       ) : null}

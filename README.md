@@ -27,6 +27,12 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 |---|---|---|
 | SPEAK board, sentence engine, confirmation overlay | **Implemented and tested** | 12 unit tests in `client/src/lib/sentence.test.ts`; board exercised in the browser |
 | Clarification, AI alternatives, repair | **Implemented and tested** | “I want” → suggestions; typed partner question → 6 answers |
+| Visual scene boards (photo → hotspots) | **Implemented and tested** | Pug photo → 5 AI hotspots; tap dog → 3 messages; manual hotspot add/remove; scene saved and reopened from My places |
+| Adaptive progress, review dates, alternative explanations, vocabulary transfer | **Implemented and tested** | Concept results persisted in IndexedDB v2; due-review chip rescheduled after a correct answer; lesson words saved into SPEAK |
+| Consent-based multi-turn conversation | **Implemented and tested with typed turns** | Turn history retained; answers change with context; repair and refusal options on every turn |
+| Partner language detection | **Implemented** | Stored per conversation turn; not evaluated for accuracy |
+| Preview before AI-generated speech | **Implemented and tested** | “Check the message” card with Say it / Discard; no automatic announcement |
+| Personal gesture recognition (MediaPipe) | **Planned — not implemented** | Deliberately deferred; see the testing report for why |
 | SHOW camera / photo recognition | **Implemented and tested** | Pug photo → “dog”, “shirt”, 5 candidate messages |
 | Save recognised word to the board | **Implemented and tested** | Appeared under “My words” and in Settings |
 | LEARN from a topic | **Implemented and tested** | “Colours around us” → 4 sections, example, 4 activities, vocabulary |
@@ -36,7 +42,7 @@ Everything is in English, Malayalam and Hindi, chosen independently for the scre
 | Recorded multilingual speech (TTS) | **Implemented and tested** | Gemini voices through `/api/tts`; Malayalam sample generated in ~4 s |
 | Malayalam / Hindi interface | **Implemented and tested** | Full Malayalam interface rendered in the browser |
 | Scanning, keyboard, high contrast, text and tile sizing | **Implemented; scanning and sizing tested** | Highlight observed; switch hardware and screen-reader audit not done |
-| Offline board and device-voice speech | **Implemented** | Service worker + IndexedDB; AI features require a connection |
+| Offline board and device-voice speech | **Implemented and tested with the server stopped** | Production build: home, SPEAK, SHOW and LEARN load from a precached chunk manifest; AI and recorded speech need a connection |
 | PWA install | **Implemented** | Manifest, maskable icon, shortcuts, service worker |
 | Accounts, sync, clinician tools, eye gaze | **Planned** | See `docs/roadmap.md` |
 
@@ -84,9 +90,10 @@ The service worker only registers in production builds, so a deployed instance i
 client/src/
   pages/          Home, Speak, Show, Respond, Learn, Settings
   components/     AppShell, Tiles, ConceptIcon, QuickBar, MessageOverlay,
-                  ScanProvider, CameraCapture
+                  MessagePreview, SceneBoard, ScanProvider, CameraCapture
   lib/            concepts.ts (vocabulary), sentence.ts (engine), speech.ts,
-                  storage.ts (IndexedDB), i18n.ts, image.ts, pdf.ts
+                  storage.ts (IndexedDB), i18n.ts, image.ts, pdf.ts,
+                  lesson.ts (lesson steps), progress.ts (adaptive review)
   state/          AppState.tsx — one store for settings, words, lessons, speech
 server/
   routers/ai.ts   tRPC procedures
@@ -123,6 +130,9 @@ More detail: [`architecture.md`](architecture.md); requirements and status: [`re
 - **Malayalam and Hindi grammar is templated**, not a full morphology engine. Locative and dative forms are stored per concept where they differ from the label; new AI-generated vocabulary may read more literally until a caregiver edits it.
 - **Vision is probabilistic.** Recognition returns the most plausible objects; it can miss small or unusual items, and it never asserts identity (“this is *your* dog”).
 - **Speech recognition depends on the network** and on a usable microphone. Quiet rooms and short utterances work best; recordings are capped at 12 MB.
+- **Multi-turn conversation needs a microphone.** When none is available the conversation falls back to typing each partner turn; it never pretends to have heard anything.
+- **Scene hotspots are estimates.** AI boxes are normalised to the photo and can be corrected or added by hand, but accuracy in cluttered rooms has not been measured.
+- **Personal gestures are not built.** No gesture model is bundled, so no gesture claims are made.
 - **Recorded speech needs a connection.** Offline, the device voice is used, whose Malayalam and Hindi quality varies by platform.
 - **No accessibility certification.** ARIA, focus order, target sizes and scanning were implemented deliberately but not audited with assistive technology.
 - **Single user per device.** There is no account model, no sync and no role separation beyond the caregiver settings screen.

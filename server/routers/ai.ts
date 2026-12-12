@@ -4,12 +4,14 @@ import { z } from "zod";
 import { publicProcedure, router } from "../_core/trpc";
 import { allowRequest, clientKey } from "../ai/rateLimit";
 import {
+  explainConcept,
   lessonFromImagePage,
   lessonFromObject,
   lessonFromText,
   lessonFromTopic,
   recognizeImage,
   respondTo,
+  sceneFromImage,
   suggestMessages,
   suggestRepair,
   translateConcept,
@@ -64,10 +66,17 @@ export const aiRouter = router({
     }),
 
   respond: publicProcedure
-    .input(z.object({ transcript: z.string().trim().min(1).max(1200), lang: LangSchema, knownWords: z.array(z.string().max(40)).max(60).default([]) }))
+    .input(
+      z.object({
+        transcript: z.string().trim().min(1).max(1200),
+        lang: LangSchema,
+        knownWords: z.array(z.string().max(40)).max(60).default([]),
+        history: z.string().max(2000).optional(),
+      })
+    )
     .mutation(async ({ input, ctx }) => {
       guard(ctx, "respond", 15);
-      const result = await respondTo(input.transcript, input.lang as Lang, input.knownWords);
+      const result = await respondTo(input.transcript, input.lang as Lang, input.knownWords, input.history);
       if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "I could not prepare answer choices for that. You can answer with the picture board." });
       return result;
     }),
@@ -134,6 +143,33 @@ export const aiRouter = router({
       guard(ctx, "translate", 15);
       const result = await translateConcept(input.labelEn, input.lang as Lang);
       if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "I could not prepare the labels for this word." });
+      return result;
+    }),
+
+  scene: publicProcedure
+    .input(z.object({ image: z.string().max(6_000_000), lang: LangSchema }))
+    .mutation(async ({ input, ctx }) => {
+      guard(ctx, "scene", 8);
+      const image = trimDataUrl(input.image);
+      if (!image) throw new TRPCError({ code: "BAD_REQUEST", message: "The photo could not be read. Please try another picture." });
+      const result = await sceneFromImage(image, input.lang as Lang);
+      if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "I could not find objects in this photo. You can add them by hand." });
+      return result;
+    }),
+
+  explain: publicProcedure
+    .input(
+      z.object({
+        term: z.string().trim().min(1).max(120),
+        lang: LangSchema,
+        style: z.enum(["visual", "audio"]),
+        previous: z.string().max(600).optional(),
+      })
+    )
+    .mutation(async ({ input, ctx }) => {
+      guard(ctx, "explain", 15);
+      const result = await explainConcept(input.term, input.lang as Lang, input.style, input.previous);
+      if (!result) throw new TRPCError({ code: "BAD_GATEWAY", message: "I could not think of another explanation right now." });
       return result;
     }),
 });

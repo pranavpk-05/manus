@@ -34,6 +34,7 @@ Ordered by what would most improve the product for real users, not by what is ea
 | 16 | **Offline lessons** — a small bundled library for common objects and topics | The first hour with the app should not need a connection |
 | 17 | **Eye-gaze tuning** — dwell times, larger targets, a calibration flow | Eye gaze is the access method for the people with the least motor control |
 | 18 | **Regional pilot** — partnership with a hospital or NGO, ethics approval, local-language support | Scale without evidence is noise |
+| 19 | **Personal gestures** — MediaPipe hand landmarks plus a small on-device classifier: register a gesture a few times, attach a meaning, reject unknown gestures, confirm with a large button | Some people communicate more reliably with a hand than with a button; deferred from the current build because it needs a real accuracy study and offline model files |
 
 ## Explicitly not planned
 

@@ -63,6 +63,8 @@ export interface RecognizedObject {
   label_hi: string;
   icon: string;
   category: "object" | "food" | "person" | "place" | "activity" | "body" | "clothing" | "learning";
+  /** Messages that talk about this specific object. */
+  options?: MessageOption[];
 }
 
 export interface RecognizeResult {
@@ -118,6 +120,8 @@ export interface SavedLesson extends Lesson {
 
 export interface Settings {
   interfaceLang: Lang;
+  /** Language the partner speaks; used for microphone input in RESPOND. */
+  partnerLang: Lang | "auto";
   outputLang: Lang;
   textScale: "normal" | "large" | "xlarge";
   tileSize: "standard" | "large" | "xlarge";
@@ -135,6 +139,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   interfaceLang: "en",
+  partnerLang: "auto",
   outputLang: "en",
   textScale: "normal",
   tileSize: "large",
@@ -153,5 +158,68 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface UsageEvent {
   id: string;
   conceptId: string;
+  at: number;
+}
+
+/* ------------------------------ Visual scenes ------------------------------ */
+
+export interface SceneHotspot {
+  id: string;
+  /** Normalised bounding box, 0..1 relative to the image. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label_en: string;
+  label_ml: string;
+  label_hi: string;
+  icon: string;
+  options: MessageOption[];
+  /** True when a caregiver placed or corrected this hotspot by hand. */
+  manual?: boolean;
+}
+
+export interface SavedScene {
+  id: string;
+  name: string;
+  photo: string;
+  hotspots: SceneHotspot[];
+  lang: Lang;
+  createdAt: number;
+}
+
+/* --------------------------- Adaptive learning --------------------------- */
+
+export interface ConceptProgress {
+  /** Concept id (learned-* or core id) or `lesson:<lessonId>`. */
+  key: string;
+  attempts: number;
+  correct: number;
+  /** Preferred presentation for this concept. */
+  presentation: "visual" | "audio" | "both";
+  /** Spaced-practice state. */
+  intervalDays: number;
+  ease: number;
+  dueAt: number;
+  lastAt: number;
+  /** Stored alternative explanations, newest last. */
+  explanations?: { style: "visual" | "audio"; text: string; at: number }[];
+}
+
+export interface LessonResultRecord {
+  lessonId: string;
+  correct: number;
+  total: number;
+  at: number;
+  vocabularySaved: string[];
+}
+
+/* ----------------------------- Conversations ----------------------------- */
+
+export interface ConversationTurn {
+  id: string;
+  role: "partner" | "me";
+  text: string;
+  lang: Lang;
   at: number;
 }

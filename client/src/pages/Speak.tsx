@@ -2,6 +2,7 @@ import { ArrowLeft, Sparkles, Trash2, Volume2, Wand2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "../components/AppShell";
 import { ConceptIcon } from "../components/ConceptIcon";
+import { MessagePreview } from "../components/MessagePreview";
 import { ConceptTile, OptionTile } from "../components/Tiles";
 import { CATEGORY_ORDER } from "../lib/concepts";
 import { buildSentence, optionText } from "../lib/sentence";
@@ -22,6 +23,7 @@ export default function Speak() {
   const [tokens, setTokens] = useState<Concept[]>([]);
   const [clarify, setClarify] = useState<Concept | null>(null);
   const [options, setOptions] = useState<MessageOption[] | null>(null);
+  const [pendingOption, setPendingOption] = useState<MessageOption | null>(null);
   const [override, setOverride] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -202,15 +204,29 @@ export default function Speak() {
                 option={option}
                 lang={outLang}
                 onSelect={chosen => {
-                  const text = optionText(chosen, outLang);
-                  setOverride(text);
-                  setOptions(null);
-                  announce(text);
+                  // AI wording stays a suggestion until the person confirms it.
+                  setPendingOption(chosen);
                 }}
               />
             ))}
           </div>
         </section>
+      ) : null}
+
+      {pendingOption ? (
+        <div className="mb-3">
+          <MessagePreview
+            option={pendingOption}
+            lang={outLang}
+            onConfirm={text => {
+              setOverride(text);
+              setOptions(null);
+              setPendingOption(null);
+              announce(text);
+            }}
+            onCancel={() => setPendingOption(null)}
+          />
+        </div>
       ) : null}
 
       {aiError ? (

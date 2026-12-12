@@ -1,10 +1,29 @@
 /* EXPRESS service worker: keeps the communication board usable offline. */
-const CACHE = "express-shell-v1";
-const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
+const CACHE = "express-shell-v2";
+const PRECACHE = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/asset-manifest.json"];
+
+// Cache every built route chunk so Speak/Show/Respond/Learn work offline even
+// if the person has not opened that screen online since the last update.
+async function precacheBuild() {
+  try {
+    const response = await fetch("/asset-manifest.json", { cache: "no-store" });
+    if (!response.ok) return;
+    const manifest = await response.json();
+    const files = Array.isArray(manifest?.files) ? manifest.files : [];
+    const cache = await caches.open(CACHE);
+    await Promise.all(files.map(file => cache.add(file).catch(() => undefined)));
+  } catch {
+    /* offline install: keep whatever is already cached */
+  }
+}
 
 self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE).then(cache => cache.addAll(PRECACHE).catch(() => undefined)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE)
+      .then(cache => cache.addAll(PRECACHE).catch(() => undefined))
+      .then(precacheBuild)
+      .then(() => self.skipWaiting())
   );
 });
 

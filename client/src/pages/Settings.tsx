@@ -130,9 +130,15 @@ export default function Settings() {
 
   return (
     <AppShell title={t("caregiver")} wide>
-      <Section title={t("language")} description={`${t("screenLanguage")} / ${t("speechLanguage")}`}>
+      <Section title={t("language")} description={t("languageHelp")}>
         <ChoiceRow label={t("screenLanguage")} value={settings.interfaceLang} options={langOptions} onChange={value => updateSettings({ interfaceLang: value })} />
         <ChoiceRow label={t("speechLanguage")} value={settings.outputLang} options={langOptions} onChange={value => updateSettings({ outputLang: value })} />
+        <ChoiceRow
+          label={t("partnerLanguage")}
+          value={settings.partnerLang}
+          options={[{ value: "auto" as const, label: t("autoDetect") }, ...langOptions]}
+          onChange={value => updateSettings({ partnerLang: value })}
+        />
       </Section>
 
       <Section title={t("textSize")}>

@@ -168,7 +168,33 @@ function vitePluginPublicPlatformConfig(): Plugin {
   };
 }
 
-const plugins = [vitePluginPublicPlatformConfig(), react(), tailwindcss(), jsxLocPlugin(), vitePluginManusDebugCollector()];
+// Lists every built JS/CSS chunk so the service worker can precache all routes.
+// Without this, a route the person never opened online fails offline.
+function vitePluginOfflineManifest(): Plugin {
+  return {
+    name: "express-offline-manifest",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const files = Object.keys(bundle)
+        .filter(name => /\.(js|css)$/.test(name) && !name.startsWith("assets/pdf.worker"))
+        .map(name => `/${name}`);
+      this.emitFile({
+        type: "asset",
+        fileName: "asset-manifest.json",
+        source: JSON.stringify({ version: Date.now().toString(36), files }),
+      });
+    },
+  };
+}
+
+const plugins = [
+  vitePluginPublicPlatformConfig(),
+  vitePluginOfflineManifest(),
+  react(),
+  tailwindcss(),
+  jsxLocPlugin(),
+  vitePluginManusDebugCollector(),
+];
 
 export default defineConfig({
   plugins,

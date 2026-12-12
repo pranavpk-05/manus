@@ -18,6 +18,13 @@ export type MessageOption = z.infer<typeof MessageOptionSchema>;
 
 const OptionsEnvelope = z.object({ options: z.array(MessageOptionSchema).min(1).max(6) });
 
+const optionJson = {
+  type: "object",
+  properties: { text_en: { type: "string" }, text_ml: { type: "string" }, text_hi: { type: "string" }, icon: { type: "string" } },
+  required: ["text_en", "text_ml", "text_hi", "icon"],
+  additionalProperties: false,
+} as const;
+
 const RecognizeSchema = z.object({
   description: z.string().max(400),
   objects: z
@@ -28,6 +35,7 @@ const RecognizeSchema = z.object({
         label_hi: z.string().min(1).max(80),
         icon: z.string().max(40),
         category: z.enum(["object", "food", "person", "place", "activity", "body", "clothing", "learning"]),
+        options: z.array(MessageOptionSchema).min(2).max(4),
       })
     )
     .min(1)
@@ -35,6 +43,27 @@ const RecognizeSchema = z.object({
   options: z.array(MessageOptionSchema).min(2).max(5),
 });
 export type RecognizeResult = z.infer<typeof RecognizeSchema>;
+
+const SceneSchema = z.object({
+  description: z.string().max(300),
+  hotspots: z
+    .array(
+      z.object({
+        label_en: z.string().min(1).max(60),
+        label_ml: z.string().min(1).max(80),
+        label_hi: z.string().min(1).max(80),
+        icon: z.string().max(40),
+        category: z.enum(["object", "food", "person", "place", "activity", "body", "clothing", "learning"]),
+        box: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0.01).max(1), z.number().min(0.01).max(1)]),
+        options: z.array(MessageOptionSchema).min(2).max(3),
+      })
+    )
+    .min(1)
+    .max(8),
+});
+export type SceneResult = z.infer<typeof SceneSchema>;
+
+const ExplainSchema = z.object({ text: z.string().min(1).max(700) });
 
 const RespondSchema = z.object({
   question_type: z.enum(["choice", "yes_no", "open", "instruction", "statement"]),
@@ -119,7 +148,7 @@ export async function recognizeImage(imageDataUrl: string, lang: Lang, context?:
   const raw = await completeJson({
     kind: "vision",
     system: `${BASE_RULES}
-You look at a photo taken by a person who could not find the right words or picture. Identify the 1-4 most relevant visible objects (prefer the object the camera is centred on and objects a person might be asking about). Then suggest 2-5 short messages the person might want to say about the main object, as possibilities, not conclusions. Mix useful intents: asking for it, asking about it, wanting to learn about it, declining it. ${langLine(lang)}${context ? `\nContext the user provided: ${context}` : ""}
+You look at a photo taken by a person who could not find the right words or picture. Identify the 1-4 most relevant visible objects (prefer the object the camera is centred on and objects a person might be asking about). For EACH object, write 2-4 short messages that make sense about THAT object specifically — asking for it, asking about it, wanting to learn about it, declining it — as possibilities, not conclusions. Never reuse the same messages across different objects. Also return 2-5 overall messages about the scene as a fallback. ${langLine(lang)}${context ? `\nContext the user provided: ${context}` : ""}
 Return JSON only.`,
     content: [
       { type: "text", text: "Describe and interpret this photo for an assistive communication app." },
@@ -140,19 +169,15 @@ Return JSON only.`,
               label_hi: { type: "string" },
               icon: { type: "string" },
               category: { type: "string", enum: ["object", "food", "person", "place", "activity", "body", "clothing", "learning"] },
+              options: { type: "array", items: optionJson },
             },
-            required: ["label_en", "label_ml", "label_hi", "icon", "category"],
+            required: ["label_en", "label_ml", "label_hi", "icon", "category", "options"],
             additionalProperties: false,
           },
         },
         options: {
           type: "array",
-          items: {
-            type: "object",
-            properties: { text_en: { type: "string" }, text_ml: { type: "string" }, text_hi: { type: "string" }, icon: { type: "string" } },
-            required: ["text_en", "text_ml", "text_hi", "icon"],
-            additionalProperties: false,
-          },
+          items: optionJson,
         },
       },
       required: ["description", "objects", "options"],
@@ -163,7 +188,7 @@ Return JSON only.`,
   return parseOrNull(RecognizeSchema, raw, "RecognizeSchema");
 }
 
-export async function respondTo(transcript: string, lang: Lang, knownWords: string[]): Promise<RespondResult | null> {
+export async function respondTo(transcript: string, lang: Lang, knownWords: string[], history?: string): Promise<RespondResult | null> {
   const raw = await completeJson({
     system: `${BASE_RULES}
 A communication partner just spoke to the user. Turn the partner's words into accessible choices.
@@ -173,6 +198,7 @@ A communication partner just spoke to the user. Turn the partner's words into ac
 - Answers must be first person, short, and speakable aloud.
 ${langLine(lang)}
 ${knownWords.length ? `The user's familiar words: ${knownWords.slice(0, 40).join(", ")}.` : ""}
+${history ? `This is a continuing conversation. Earlier turns (oldest first):\n${history.slice(0, 1600)}\nKeep the answers consistent with what was already said, and do not repeat a question that was already answered.` : ""}
 Return JSON only.`,
     content: `The partner said: "${transcript.slice(0, 1200)}"`,
     schemaName: "respond",
@@ -403,4 +429,73 @@ The learner chose an everyday topic: "${topic}". Teach it with only widely accep
     maxTokens: 3600,
   });
   return parseOrNull(LessonSchema, raw, "LessonSchema");
+}
+
+export async function sceneFromImage(imageDataUrl: string, lang: Lang): Promise<SceneResult | null> {
+  const raw = await completeJson({
+    kind: "vision",
+    system: `${BASE_RULES}
+You turn a photo of a familiar place (a room, a kitchen shelf, a bedside table, a bag) into a communication board for a person who uses pictures to speak.
+- Identify 3-8 clearly visible, useful objects. Skip people's faces, text on screens, and anything ambiguous.
+- For each object give a normalised bounding box [x, y, width, height] with all values between 0 and 1, measured from the top-left of the image. The box should cover the object with a small margin, and boxes must not overlap by more than 20%.
+- For each object write 2-3 short first-person messages that make sense for it in this place (for example asking for it, asking where it is, saying it is empty, asking for help with it).
+- If the photo is too dark or unclear, return the one object you are most confident about rather than inventing others.
+${langLine(lang)}
+Return JSON only.`,
+    content: [
+      { type: "text", text: "Find the useful objects in this place and their positions." },
+      { type: "image_url", image_url: { url: imageDataUrl, detail: "high" } },
+    ],
+    schemaName: "scene",
+    schema: {
+      type: "object",
+      properties: {
+        description: { type: "string" },
+        hotspots: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              label_en: { type: "string" },
+              label_ml: { type: "string" },
+              label_hi: { type: "string" },
+              icon: { type: "string" },
+              category: { type: "string", enum: ["object", "food", "person", "place", "activity", "body", "clothing", "learning"] },
+              box: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 },
+              options: { type: "array", items: optionJson },
+            },
+            required: ["label_en", "label_ml", "label_hi", "icon", "category", "box", "options"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["description", "hotspots"],
+      additionalProperties: false,
+    },
+    maxTokens: 4000,
+  });
+  return parseOrNull(SceneSchema, raw, "SceneSchema");
+}
+
+export async function explainConcept(term: string, lang: Lang, style: "visual" | "audio", previous?: string): Promise<{ text: string } | null> {
+  const raw = await completeJson({
+    system: `${BASE_RULES}
+The learner did not understand "${term}" the first time. Write ONE different explanation, at most 3 short sentences, that does not repeat this earlier wording: "${(previous ?? "").slice(0, 400) || "(none)"}".
+${
+  style === "visual"
+    ? "Use a concrete picture in words: what it looks like, its shape or colour, where you see it in daily life, and a simple comparison to something familiar."
+    : "Explain it as if speaking slowly to a friend: what it is, what it is used for, and one everyday example."
+}
+Do not introduce facts you are unsure of. Never mention disability or testing. Write in ${LANG_NAME[lang]}. Return JSON only.`,
+    content: `Explain: ${term}`,
+    schemaName: "explain",
+    schema: {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+      additionalProperties: false,
+    },
+    maxTokens: 500,
+  });
+  return parseOrNull(ExplainSchema, raw, "ExplainSchema");
 }

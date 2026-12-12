@@ -7,6 +7,7 @@ const listeners = new Set<Listener>();
 let speaking = false;
 let currentAudio: HTMLAudioElement | null = null;
 let abortCurrent: (() => void) | null = null;
+let generation = 0;
 const audioCache = new Map<string, string>();
 let voicesWarmed = false;
 
@@ -78,18 +79,16 @@ function browserSpeak(text: string, lang: Lang, rate: number): Promise<void> {
   });
 }
 
-async function serverSpeak(text: string, lang: Lang, rate: number): Promise<boolean> {
+async function serverSpeak(text: string, lang: Lang, rate: number, signal: AbortSignal): Promise<boolean> {
   const key = `${lang}|${rate}|${text}`;
   let url = audioCache.get(key);
   if (!url) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 16000);
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, lang }),
-        signal: controller.signal,
+        signal,
       });
       if (!res.ok) return false;
       const blob = await res.blob();
@@ -98,10 +97,9 @@ async function serverSpeak(text: string, lang: Lang, rate: number): Promise<bool
       audioCache.set(key, url);
     } catch {
       return false;
-    } finally {
-      window.clearTimeout(timer);
     }
   }
+  if (signal.aborted) return false;
 
   return new Promise<boolean>(resolve => {
     const audio = new Audio(url);
@@ -116,6 +114,12 @@ async function serverSpeak(text: string, lang: Lang, rate: number): Promise<bool
     };
     audio.onended = () => done(true);
     audio.onerror = () => done(false);
+    const onAbort = () => {
+      audio.pause();
+      audio.currentTime = 0;
+      done(true);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
     abortCurrent = () => {
       audio.pause();
       done(true);
@@ -136,21 +140,30 @@ export interface SpeakOptions {
 export async function speak(text: string, options: SpeakOptions): Promise<void> {
   const clean = text.trim();
   if (!clean) return;
+  // Cancel anything already playing or being fetched before starting this one.
   stopSpeaking();
+  const id = ++generation;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 20000);
   notify(true);
   try {
     if (options.preferServer !== false) {
-      const ok = await serverSpeak(clean, options.lang, options.rate ?? 1);
-      if (ok) return;
+      const ok = await serverSpeak(clean, options.lang, options.rate ?? 1, controller.signal);
+      if (ok || controller.signal.aborted || id !== generation) return;
     }
-    await browserSpeak(clean, options.lang, options.rate ?? 1);
+    if (id === generation) await browserSpeak(clean, options.lang, options.rate ?? 1);
   } finally {
-    abortCurrent = null;
-    notify(false);
+    window.clearTimeout(timeout);
+    if (id === generation) {
+      abortCurrent = null;
+      notify(false);
+    }
   }
 }
 
 export function stopSpeaking() {
+  // Invalidate any in-flight fetch or queued fallback.
+  generation += 1;
   if (abortCurrent) abortCurrent();
   abortCurrent = null;
   if (currentAudio) {
@@ -235,9 +248,10 @@ export interface TranscriptionResult {
   ok: boolean;
   text?: string;
   error?: string;
+  lang?: Lang;
 }
 
-export async function transcribe(blob: Blob, lang: Lang): Promise<TranscriptionResult> {
+export async function transcribe(blob: Blob, lang: Lang | "auto"): Promise<TranscriptionResult> {
   try {
     const audio = await blobToBase64(blob);
     const res = await fetch("/api/transcribe", {
@@ -245,9 +259,10 @@ export async function transcribe(blob: Blob, lang: Lang): Promise<TranscriptionR
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ audio, mimeType: blob.type || "audio/webm", lang }),
     });
-    const body = (await res.json()) as { text?: string; error?: string };
+    const body = (await res.json()) as { text?: string; error?: string; language?: string };
     if (!res.ok || !body.text) return { ok: false, error: body.error ?? "No speech was recognised" };
-    return { ok: true, text: body.text };
+    const detected = body.language === "ml" || body.language === "hi" || body.language === "en" ? body.language : undefined;
+    return { ok: true, text: body.text, lang: detected };
   } catch {
     return { ok: false, error: "Speech recognition is unavailable right now" };
   }

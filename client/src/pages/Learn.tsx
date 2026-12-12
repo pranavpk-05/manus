@@ -19,6 +19,7 @@ import { AppShell } from "../components/AppShell";
 import { CameraCapture } from "../components/CameraCapture";
 import { ConceptIcon } from "../components/ConceptIcon";
 import { fileToDataUrl } from "../lib/image";
+import { isFinished, lessonStepCount, nextStep, previousStep } from "../lib/lesson";
 import { LESSON_TOPICS, guessIcon } from "../lib/concepts";
 import { extractPdfText } from "../lib/pdf";
 import { trpc } from "../lib/trpc";
@@ -39,7 +40,7 @@ function makeSavedLesson(lesson: Lesson, lang: SavedLesson["lang"], source: Save
 }
 
 export default function Learn() {
-  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText } = useApp();
+  const { t, lang, outLang, lessons, addLesson, removeLesson, speakText, dueProgress, recordAttempt, allConcepts } = useApp();
   const [, navigate] = useLocation();
   const [mode, setMode] = useState<Mode>("home");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -311,6 +312,37 @@ export default function Learn() {
               <p className="panel p-4 text-center text-sm text-muted-foreground">{t("noSavedLessons")}</p>
             )}
           </section>
+
+          <section aria-label={t("reviewDue")}>
+            <h2 className="mb-1.5 px-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("reviewDue")}</h2>
+            {dueProgress.length ? (
+              <div className="grid gap-2">
+                {dueProgress.slice(0, 6).map(item => {
+                  const vocabWord = item.key.startsWith("vocab:") ? item.key.slice(6) : null;
+                  const lessonItem = item.key.startsWith("lesson:") ? lessons.find(l => l.id === item.key.slice(7)) : null;
+                  const concept = allConcepts.find(c => c.id === item.key);
+                  const label = vocabWord ?? lessonItem?.title ?? concept?.labels[outLang] ?? item.key;
+                  return (
+                    <div key={item.key} className="panel flex flex-wrap items-center gap-2 p-3">
+                      <button type="button" data-scan className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => void speakText(label)}>
+                        <ConceptIcon icon={lessonItem ? "book" : (concept?.icon ?? "idea")} className="h-6 w-6 shrink-0" />
+                        <span className="truncate text-base font-semibold">{label}</span>
+                      </button>
+                      <button type="button" data-scan className="btn" onClick={() => void recordAttempt(item.key, true)}>
+                        <Check className="h-5 w-5" aria-hidden="true" />
+                        {t("correct")}
+                      </button>
+                      <button type="button" data-scan className="btn" onClick={() => void recordAttempt(item.key, false)}>
+                        {t("review")}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="panel p-4 text-center text-sm text-muted-foreground">{t("nothingDue")}</p>
+            )}
+          </section>
         </div>
       ) : null}
 
@@ -423,27 +455,35 @@ export default function Learn() {
 /* ------------------------------- Lesson player ------------------------------- */
 
 function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onExit: () => void; onAnother: () => void }) {
-  const { t, lang, outLang, speakText, addConcept, allConcepts } = useApp();
+  const { t, lang, speakText, addConcept, allConcepts, recordAttempt, saveExplanation, recordLessonResult } = useApp();
   const [, navigate] = useLocation();
   const [step, setStep] = useState(0); // 0..sections.length-1 then example, then activities
   const [answerState, setAnswerState] = useState<{ choice: number | null; wrong: number[] }>({ choice: null, wrong: [] });
   const [savedWords, setSavedWords] = useState(false);
-  const totalSteps = lesson.sections.length + 1 + lesson.activities.length;
+  const [correctCount, setCorrectCount] = useState(0);
+  const [extra, setExtra] = useState<{ style: "visual" | "audio"; text: string } | null>(null);
+  const [extraError, setExtraError] = useState<string | null>(null);
+  const explain = trpc.ai.explain.useMutation();
+  // Lessons keep the language they were written in, even if the interface changes later.
+  const lessonLang = lesson.lang;
+  const totalSteps = lessonStepCount(lesson.sections.length, lesson.activities.length);
   const isSection = step < lesson.sections.length;
   const isExample = step === lesson.sections.length;
   const activityIndex = step - lesson.sections.length - 1;
   const activity = activityIndex >= 0 ? lesson.activities[activityIndex] : null;
-  const finished = step >= totalSteps;
+  const finished = isFinished(step, totalSteps);
   const section = isSection ? lesson.sections[step] : null;
 
   useEffect(() => {
     setAnswerState({ choice: null, wrong: [] });
+    setExtra(null);
+    setExtraError(null);
   }, [step]);
 
   const speakCurrent = () => {
-    if (section) void speakText(`${section.title}. ${section.body}`);
-    else if (isExample) void speakText(lesson.example);
-    else if (activity) void speakText(activity.question);
+    if (section) void speakText(`${section.title}. ${section.body}`, lessonLang);
+    else if (isExample) void speakText(lesson.example, lessonLang);
+    else if (activity) void speakText(activity.question, lessonLang);
   };
 
   const saveVocabulary = async () => {
@@ -461,6 +501,9 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
       };
       await addConcept(concept);
     }
+    for (const word of lesson.vocabulary) {
+      await recordAttempt(`vocab:${word.en.toLowerCase()}`, true, "both");
+    }
     setSavedWords(true);
     void speakText(t("savedWord"));
   };
@@ -469,13 +512,49 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
     if (!activity) return;
     if (activity.options[index].correct) {
       setAnswerState({ choice: index, wrong: answerState.wrong });
+      setCorrectCount(count => Math.min(lesson.activities.length, count + 1));
+      void recordAttempt(`lesson:${lesson.id}`, true);
       void speakText(t("correct"));
     } else {
       const wrong = [...answerState.wrong, index];
       setAnswerState({ choice: null, wrong });
+      void recordAttempt(`lesson:${lesson.id}`, false);
       void speakText(t("notQuite"));
     }
   };
+
+  const askAnotherExplanation = (style: "visual" | "audio") => {
+    const term = section ? section.title : lesson.title;
+    const previous = section ? section.body : lesson.example;
+    setExtraError(null);
+    explain.mutate(
+      { term, lang: lessonLang, style, previous },
+      {
+        onSuccess: data => {
+          if (!data?.text) {
+            setExtraError(t("aiUnavailable"));
+            return;
+          }
+          setExtra({ style, text: data.text });
+          void saveExplanation(`lesson:${lesson.id}`, style, data.text);
+          void speakText(data.text, lessonLang);
+        },
+        onError: err => setExtraError(err.message || t("aiUnavailable")),
+      }
+    );
+  };
+
+  useEffect(() => {
+    if (!finished) return;
+    void recordLessonResult({
+      lessonId: lesson.id,
+      correct: correctCount,
+      total: lesson.activities.length,
+      at: Date.now(),
+      vocabularySaved: savedWords ? lesson.vocabulary.map(word => word.en) : [],
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finished]);
 
   const correctIndex = activity?.options.findIndex(option => option.correct) ?? -1;
 
@@ -506,22 +585,34 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
             <ConceptIcon icon={isSection ? section?.icon : "idea"} className="h-8 w-8" />
           </span>
           <h2 className="text-xl font-bold">{isSection ? section?.title : t("example")}</h2>
-          <p className="mt-2 text-lg leading-relaxed" lang={outLang}>
+          <p className="mt-2 text-lg leading-relaxed" lang={lessonLang}>
             {isSection ? section?.body : lesson.example}
           </p>
-          <div className="mt-4">
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
             <button type="button" data-scan className="btn btn-lg w-full" onClick={speakCurrent}>
               <Volume2 className="h-5 w-5" aria-hidden="true" />
               {t("listenAgain")}
             </button>
+            <button type="button" data-scan className="btn btn-lg" onClick={() => askAnotherExplanation("visual")} disabled={explain.isPending}>
+              {t("visualExplanation")}
+            </button>
+            <button type="button" data-scan className="btn btn-lg" onClick={() => askAnotherExplanation("audio")} disabled={explain.isPending}>
+              {t("audioExplanation")}
+            </button>
           </div>
+          {extra ? (
+            <div className="mt-3 rounded-xl bg-accent p-3" role="status" aria-live="polite">
+              <p className="text-base font-medium text-accent-foreground" lang={lessonLang}>{extra.text}</p>
+            </div>
+          ) : null}
+          {extraError ? <p className="mt-2 text-sm text-destructive" role="alert">{extraError}</p> : null}
         </section>
       ) : null}
 
       {activity ? (
         <section className="panel p-5">
           <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{t("checkAnswer")}</p>
-          <h2 className="mt-1 text-xl font-bold" lang={outLang}>{activity.question}</h2>
+          <h2 className="mt-1 text-xl font-bold" lang={lessonLang}>{activity.question}</h2>
           <button type="button" data-scan className="btn mt-2" onClick={speakCurrent}>
             <Volume2 className="h-5 w-5" aria-hidden="true" />
             {t("listenAgain")}
@@ -542,7 +633,7 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
                   aria-label={`${option.label}${wrong && !reveal ? ` — ${t("notQuite")}` : ""}`}
                 >
                   <ConceptIcon icon={option.icon} className="tile-icon" />
-                  <span className="tile-label" lang={outLang}>{option.label}</span>
+                  <span className="tile-label" lang={lessonLang}>{option.label}</span>
                   {wrong && !reveal ? <X className="h-5 w-5 text-muted-foreground" aria-hidden="true" /> : null}
                   {reveal ? <Check className="h-5 w-5 text-primary" aria-hidden="true" /> : null}
                 </button>
@@ -557,7 +648,7 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
             <div className="mt-3 rounded-xl bg-muted p-3" role="status" aria-live="polite">
               <p className="text-sm font-medium">{t("notQuite")}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" data-scan className="btn" onClick={() => setStep(Math.max(0, step - 1))}>
+                <button type="button" data-scan className="btn" onClick={() => setStep(previousStep(step))}>
                   <ArrowLeft className="h-5 w-5" aria-hidden="true" />
                   {t("listenAgain")}
                 </button>
@@ -584,7 +675,7 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
                 {lesson.vocabulary.map(word => (
                   <span key={word.en} className="chip">
                     <ConceptIcon icon={word.icon} className="h-4 w-4" />
-                    {word[lang]}
+                    {word[lessonLang]}
                   </span>
                 ))}
               </div>
@@ -613,11 +704,11 @@ function LessonPlayer({ lesson, onExit, onAnother }: { lesson: SavedLesson; onEx
 
       {!finished ? (
         <div className="mt-3 flex gap-2">
-          <button type="button" data-scan className="btn flex-1" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}>
+          <button type="button" data-scan className="btn flex-1" onClick={() => setStep(previousStep(step))} disabled={step === 0}>
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
             {t("prev")}
           </button>
-          <button type="button" data-scan className="btn btn-primary flex-1" onClick={() => setStep(Math.min(totalSteps - 1, step + 1))}>
+          <button type="button" data-scan className="btn btn-primary flex-1" onClick={() => setStep(nextStep(step, totalSteps))}>
             {t("next")}
             <ArrowRight className="h-5 w-5" aria-hidden="true" />
           </button>

@@ -1,10 +1,10 @@
-import type { Concept, SavedLesson, Settings, UsageEvent } from "./types";
+import type { Concept, ConceptProgress, LessonResultRecord, SavedLesson, SavedScene, Settings, UsageEvent } from "./types";
 import { DEFAULT_SETTINGS } from "./types";
 
 const DB_NAME = "express";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
-type StoreName = "settings" | "concepts" | "lessons" | "usage";
+type StoreName = "settings" | "concepts" | "lessons" | "usage" | "scenes" | "progress" | "results";
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -22,6 +22,9 @@ function openDb(): Promise<IDBDatabase | null> {
       if (!db.objectStoreNames.contains("concepts")) db.createObjectStore("concepts", { keyPath: "id" });
       if (!db.objectStoreNames.contains("lessons")) db.createObjectStore("lessons", { keyPath: "id" });
       if (!db.objectStoreNames.contains("usage")) db.createObjectStore("usage", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("scenes")) db.createObjectStore("scenes", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("progress")) db.createObjectStore("progress", { keyPath: "key" });
+      if (!db.objectStoreNames.contains("results")) db.createObjectStore("results", { keyPath: "lessonId" });
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
@@ -50,6 +53,9 @@ const memory = {
   concepts: new Map<string, Concept>(),
   lessons: new Map<string, SavedLesson>(),
   usage: new Map<string, UsageEvent>(),
+  scenes: new Map<string, SavedScene>(),
+  progress: new Map<string, ConceptProgress>(),
+  results: new Map<string, LessonResultRecord>(),
 };
 
 export async function loadSettings(): Promise<Settings> {
@@ -107,32 +113,81 @@ export async function loadUsage(): Promise<UsageEvent[]> {
   return all ?? Array.from(memory.usage.values());
 }
 
+/* -------------------------------- Scenes -------------------------------- */
+
+export async function loadScenes(): Promise<SavedScene[]> {
+  const all = await run<SavedScene[]>("scenes", "readonly", s => s.getAll());
+  const list = all ?? Array.from(memory.scenes.values());
+  return list.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export async function saveScene(scene: SavedScene): Promise<void> {
+  memory.scenes.set(scene.id, scene);
+  await run("scenes", "readwrite", s => s.put(scene));
+}
+
+export async function deleteScene(id: string): Promise<void> {
+  memory.scenes.delete(id);
+  await run("scenes", "readwrite", s => s.delete(id));
+}
+
+/* ----------------------------- Learning progress ----------------------------- */
+
+export async function loadProgress(): Promise<ConceptProgress[]> {
+  const all = await run<ConceptProgress[]>("progress", "readonly", s => s.getAll());
+  return all ?? Array.from(memory.progress.values());
+}
+
+export async function saveProgress(progress: ConceptProgress): Promise<void> {
+  memory.progress.set(progress.key, progress);
+  await run("progress", "readwrite", s => s.put(progress));
+}
+
+export async function loadResults(): Promise<LessonResultRecord[]> {
+  const all = await run<LessonResultRecord[]>("results", "readonly", s => s.getAll());
+  return all ?? Array.from(memory.results.values());
+}
+
+export async function saveResult(result: LessonResultRecord): Promise<void> {
+  memory.results.set(result.lessonId, result);
+  await run("results", "readwrite", s => s.put(result));
+}
+
 export async function clearAllData(): Promise<void> {
   memory.concepts.clear();
   memory.lessons.clear();
   memory.usage.clear();
+  memory.scenes.clear();
+  memory.progress.clear();
+  memory.results.clear();
   memory.settings = null;
-  for (const store of ["settings", "concepts", "lessons", "usage"] as StoreName[]) {
+  for (const store of ["settings", "concepts", "lessons", "usage", "scenes", "progress", "results"] as StoreName[]) {
     await run(store, "readwrite", s => s.clear());
   }
 }
 
 export interface ExportBundle {
   app: "EXPRESS";
-  version: 1;
+  version: 2;
   exportedAt: string;
   settings: Settings;
   concepts: Concept[];
   lessons: SavedLesson[];
+  scenes: SavedScene[];
+  progress: ConceptProgress[];
+  results: LessonResultRecord[];
 }
 
 export async function exportData(settings: Settings): Promise<ExportBundle> {
   return {
     app: "EXPRESS",
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings,
     concepts: await loadConcepts(),
     lessons: await loadLessons(),
+    scenes: await loadScenes(),
+    progress: await loadProgress(),
+    results: await loadResults(),
   };
 }

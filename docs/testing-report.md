@@ -6,17 +6,20 @@ Environment: Manus cloud sandbox (Ubuntu), Node 20, pnpm 9, Chromium driven thro
 
 ## Automated tests
 
-`pnpm test` — vitest 2.1.9.
+`pnpm test` — vitest 2.1.9, run after the upgrade round.
 
 ```
 ✓ client/src/lib/sentence.test.ts (12 tests) 33ms
+✓ client/src/lib/lesson.test.ts (4 tests)
+✓ client/src/lib/progress.test.ts (4 tests)
+✓ client/src/lib/scene.test.ts (4 tests)
 ✓ server/auth.logout.test.ts (1 test) 6ms
 ✓ server/platform.test.ts (7 tests) 32ms
-Test Files  3 passed (3)
-     Tests  20 passed (20)
+Test Files  6 passed (6)
+     Tests  32 passed (32)
 ```
 
-The 12 sentence-engine tests are the ones written for this project. They cover:
+The 24 project tests cover the sentence engine (12), the lesson step/completion reducer (4), adaptive progress and review scheduling (4) and scene bounding-box normalisation (4). The sentence-engine cases are:
 
 | Case | Input | Expected and observed |
 |---|---|---|
@@ -90,6 +93,58 @@ Each row is a session performed in a real browser against the running applicatio
 | Repair panel showed English labels in Malayalam | Prop not passed | `lang` prop added |
 | Hindi question mark doubled | Danda plus "?" | Normalised |
 
+## Upgrade round — fixes, scenes, adaptive learning, conversations
+
+Starting checkpoint: commit `3b0ba6a`. The same sandbox and browser were used; every row below was performed against the running application with the platform AI proxy configured.
+
+### Critical fixes
+
+| # | Fix | What was run | Observed |
+|---|---|---|---|
+| 1 | Lesson completion reachable | Generated a Malayalam "Shapes Around Us" lesson, stepped Next from 1/7 to 7/7 | Completion screen appeared with vocabulary; "Save these words" added them to SPEAK; the previous clamp is gone |
+| 2 | Per-object SHOW suggestions | Uploaded the pug photo, selected "dog", then "sweater" | The option list changed with the selected object instead of keeping stale suggestions |
+| 3 | Separate interface, partner and output languages | Settings: screen English, partner Malayalam, spoken English; generated a lesson | Lesson text and speech used Malayalam, controls stayed English; `/api/tts?lang=ml` returned 200 `audio/wav` (203,600 bytes); the lesson reopened later still in Malayalam |
+| 4 | TTS cancellation | Said a sentence, pressed Stop | Speech stopped immediately; the button flipped back from "Stop" to "Say it"; `speaking` returned false; stale audio cannot resume (generation counter + `AbortController`) |
+| 5 | Modal focus trapping and restore | Opened the message overlay, pressed Tab repeatedly and Escape | Tab wrapped inside the dialog; Escape closed it. With a trigger that had unmounted (RESPOND preview → Say it) focus landed on `<body>` — see the bug row below; after the fix it lands on the first control in `<main>` |
+| 5 | Switch scanning scope and text fields | Enabled scanning, opened the Help overlay, pressed Space inside a textarea | Highlight stayed inside the overlay; Space typed a space in the field without activating a scanned button |
+| 5 | Preview before AI speech | Chose a RESPOND answer | A "Check the message" card with Say it / Discard appeared; nothing was spoken before Say it |
+
+### New features
+
+| Feature | What was run | Observed |
+|---|---|---|
+| A. Visual scenes | Uploaded the pug photo, created a talking picture | AI returned 5 hotspots with normalised boxes; tapping the dog offered 3 messages; added a manual "Food" hotspot, removed it, named the scene "Pug photo", saved and reopened it from My places |
+| A. Scene storage | Inspected IndexedDB after saving | Database `express` version 2 with stores `concepts, lessons, progress, results, scenes, settings, usage`; one scene with 5 hotspots |
+| B. Adaptive progress | Completed a lesson and answered activities | Concept-level results stored; the due-review chip appeared; answering "Yes, that is right." rescheduled the item and emptied the review list |
+| B. Alternative explanation | On a lesson section, requested another explanation | A second, shorter explanation in the lesson language appeared; "Show me" played it |
+| B. Vocabulary transfer | "Save these words" → SPEAK → My words | Saved lesson words (plate, tile, sign) appear as SPEAK tiles and speak in the output language |
+| C. Consent-based conversation | Started a conversation | Consent screen explains that the microphone is used only during the conversation; no recording is kept |
+| C. Multi-turn RESPOND | Typed a partner turn, then another | Turns listed ← walk / → Yes… / ← Where shall we go?; answers changed with the retained history |
+| C. Repair and refusal | Used Clarify and the permanent options | Repair panel and "No, thank you" / "Something else" remain available every turn |
+| C. Duplicate answers | Ran several questions | Duplicate "No, thank you" / "Something else" tiles that the model also returned are filtered; one of each remains |
+| C. Microphone unavailable | Pressed Listen in the headless browser | An error banner now says the microphone could not be used and a typed turn input is offered; nothing pretends to listen |
+
+### Offline check
+
+`pnpm build`, then `NODE_ENV=production node dist/index.js` on port 3010, loaded once online so the service worker installed, then the server was stopped and the pages were reopened.
+
+| Step | Result |
+|---|---|
+| First attempt, route never opened online | **Failed**: `/show` raised "Failed to fetch dynamically imported module" because lazy chunks were only cached after a visit |
+| Fix | Build emits `/asset-manifest.json`; the service worker (cache `express-shell-v2`) precaches every JS/CSS chunk at install |
+| After the fix, server stopped | Home, SPEAK, SHOW and LEARN all loaded from cache; tapping Yes on SPEAK built and displayed the message |
+| Limits | AI, recorded speech, transcription and scene creation need a connection and fail with a message; data is per browser origin, so the production build on a new port started with no saved words |
+
+### Bug found in this round
+
+| Bug | Cause | Fix |
+|---|---|---|
+| Focus fell to `<body>` after closing a message opened from a preview whose button unmounts | The overlay effect depended on the `closeOverlay` identity, so it re-ran while open and saved the dialog's own Close button as "previous focus" | Effect depends only on whether a message is open; saved trigger ignores elements inside the dialog; restore falls back to the first control in `<main>`. Retested: focus landed on "Listen again" inside `<main>` |
+
+### Not implemented: personal gestures (D)
+
+Gesture registration and recognition were **not** built. The request allowed D only if A–C were stable, and the remaining risks were not acceptable in this round: MediaPipe's wasm and model files would need to be vendored for offline use, camera permission and lighting vary widely on the devices this app targets, and no accuracy figure could be established without a real multi-session recording study. Documenting it as planned is more honest than shipping a recogniser whose error rate is unknown. It stays in `docs/roadmap.md`.
+
 ## What was not tested
 
 - **Camera capture** in a real browser with a physical camera. The sandbox has no camera; the file-upload path uses the same recognition pipeline, but permission handling and the live preview were only inspected in code.
@@ -98,7 +153,9 @@ Each row is a session performed in a real browser against the running applicatio
 - **Screen readers** (VoiceOver, TalkBack, NVDA, JAWS).
 - **Real switch hardware** (a Bluetooth switch mapped to Space). Scanning was tested with keyboard and tap.
 - **Installation on iOS and Android home screens.**
-- **Offline behaviour with the network actually cut** in a production build. The service worker is only registered in production, and the offline path was reviewed in code.
+- **Offline behaviour with a real network cut** (airplane mode / Wi-Fi off). The production server was stopped instead; the browser still had loopback access, so this exercises the service worker cache but not DNS or radio failures.
+- **Scene recognition on real rooms.** Only the pug test photo was used; hotspot accuracy in cluttered rooms is unknown.
+- **Gesture recognition**, because it was not implemented.
 - **Load, concurrency and long sessions.**
 
 These gaps are the basis for the limitations in the README and for the roadmap.
